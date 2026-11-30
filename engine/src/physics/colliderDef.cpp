@@ -5,31 +5,52 @@
 #include <util/math.h>
 
 
-// update
-#define func(Type) WorldCollider WSH::UpdateVisitor::operator()(const CLSH::Type& col) const
-func(Sphere) {
-	WorldCollider wcl;
-	WSH::Sphere wsh;
+namespace {
 
-	wsh.center = col.offset * mtx;
-	wsh.radius = col.radius * maxAbsComponent(mtx.scale());
+vec3f transformNormal(const vec3f& normal, const Mtx& matrix) {
+	// A normal uses the inverse-transpose matrix so that it remains
+	// perpendicular to transformed tangent vectors under non-uniform scale.
+	const Mtx inverse = Mtx::inverse(matrix);
+	const float* m = inverse.data();
 
-	wcl.shape = wsh;
-	return wcl;
+	vec3f result{
+		normal.x * m[0] + normal.y * m[1] + normal.z * m[2],
+		normal.x * m[4] + normal.y * m[5] + normal.z * m[6],
+		normal.x * m[8] + normal.y * m[9] + normal.z * m[10]
+	};
+
+	const float magnitude = length(result);
+	if (magnitude <= 1e-6f)
+		return {0.0f, 0.0f, 1.0f};
+
+	return result / magnitude;
 }
-func(Capsule) {
-	WorldCollider wcl;
-	WSH::Capsule wsh;
 
-	wsh.head = col.offset * mtx;
-	wsh.tail = col.tail * mtx;
-	wsh.radius = col.radius * maxAbsComponent(mtx.scale());
 
-	wcl.shape = wsh;
-	return wcl;
+vec3f safeNormal(const vec3f& delta, float distance) {
+	if (distance <= 1e-6f)
+		return {0.0f, 1.0f, 0.0f};
+	return delta / distance;
 }
-#undef func
 
+
+vec3f closestPointOnSegment(
+	const vec3f& point,
+	const vec3f& head,
+	const vec3f& tail
+) {
+	const vec3f axis = tail - head;
+	const float lengthSquared = dot(axis, axis);
+	if (lengthSquared <= 1e-12f)
+		return head;
+
+	const float t = std::clamp(
+		dot(point - head, axis) / lengthSquared,
+		0.0f,
+		1.0f
+	);
+	return head + axis * t;
+}
 
 
 struct SegmentClosestResult {
@@ -58,31 +79,28 @@ SegmentClosestResult closestPoints(
 	float s = 0.0f;
 	float t = 0.0f;
 
-	if (a == 0.0f && c == 0.0f) {
-		// 両方とも長さ0
+	if (a <= 1e-12f && c <= 1e-12f) {
+		// Both segments are points.
 	}
-	else if (a == 0.0f) {
-		// 線分1が点
+	else if (a <= 1e-12f) {
 		t = std::clamp(e / c, 0.0f, 1.0f);
 	}
-	else if (c == 0.0f) {
-		// 線分2が点
+	else if (c <= 1e-12f) {
 		s = std::clamp(-d / a, 0.0f, 1.0f);
 	}
 	else {
-		const float denom = a * c - b * b;
+		const float denominator = a * c - b * b;
 
-		// 平行でなければ、直線同士の最近接点を求める
-		if (denom > 1e-6f * a * c) {
+		if (denominator > 1e-6f * a * c) {
 			s = std::clamp(
-				(b * e - c * d) / denom,
-				0.0f, 1.0f
+				(b * e - c * d) / denominator,
+				0.0f,
+				1.0f
 			);
 		}
 
 		t = (b * s + e) / c;
 
-		// 線分2の範囲外なら、境界に固定して線分1を再計算
 		if (t < 0.0f) {
 			t = 0.0f;
 			s = std::clamp(-d / a, 0.0f, 1.0f);
@@ -93,98 +111,222 @@ SegmentClosestResult closestPoints(
 		}
 	}
 
-	const vec3f pa = p0 + u * s;
-	const vec3f pb = q0 + v * t;
-	const vec3f delta = pa - pb;
+	const vec3f pointA = p0 + u * s;
+	const vec3f pointB = q0 + v * t;
+	const vec3f delta = pointA - pointB;
 
 	return {
-		.pointA = pa,
-		.pointB = pb,
+		.pointA = pointA,
+		.pointB = pointB,
 		.delta = delta,
 		.distanceSquared = dot(delta, delta)
 	};
 }
 
 
-namespace {
-
-vec3f safeNormal(const vec3f& delta, float distance) {
-	if (distance <= 1e-6f)
-		return {0.0f, 1.0f, 0.0f};
-	return delta / distance;
-}
-
 } // namespace
 
 
-// collide
-#define func(AType,BType) bool WSH::CollideVisitor::operator()(const AType& a, const BType& b)
-#define func_m(AType,BType) \
-func(BType,AType) { \
-	if (!this->operator()(b, a)) return false; \
-	normal = -normal; \
-	return true; \
-} \
-func(AType,BType)
+// ==============================
+//			World shape update
+// ==============================
 
-func(Sphere,Sphere) {
-	const float rr = a.radius + b.radius;
-	const vec3f delta = a.center - b.center;
-	const float distSq = dot(delta, delta);
+#define func(Type) WorldCollider WSH::UpdateVisitor::operator()(const CLSH::Type& col) const
 
-	if (!(distSq < rr * rr))
-		return false;
+func(Sphere) {
+	WorldCollider result;
+	WSH::Sphere shape;
 
-	const float dist = std::sqrt(distSq);
-	normal = safeNormal(delta, dist);
-	penetration = rr - dist;
-	return true;
+	shape.center = col.offset * mtx;
+	shape.radius = col.radius * maxAbsComponent(mtx.scale());
+	shape.inside = col.inside;
+
+	result.shape = shape;
+	return result;
 }
 
-func_m(Sphere,Capsule) {
-	const float rr = a.radius + b.radius;
-	const vec3f& p = a.center;
-	const vec3f& seg_a = b.head;
-	const vec3f& seg_b = b.tail;
+func(Capsule) {
+	WorldCollider result;
+	WSH::Capsule shape;
 
-	const vec3f ab = seg_b - seg_a;
-	const vec3f ap = p - seg_a;
-	const float denom = dot(ab, ab);
+	shape.head = col.offset * mtx;
+	shape.tail = col.tail * mtx;
+	shape.radius = col.radius * maxAbsComponent(mtx.scale());
+	shape.inside = col.inside;
 
-	float distSq;
-	vec3f delta;
-	if (denom <= 0.0f) {
-		distSq = dot(ap, ap);
-		delta = ap;
-	} else {
-		float t = dot(ap, ab) / denom;
-		t = std::clamp(t, 0.0f, 1.0f);
+	result.shape = shape;
+	return result;
+}
 
-		const vec3f q = seg_a + ab * t;
-		delta = p - q;
-		distSq = dot(delta, delta);
+func(Plane) {
+	WorldCollider result;
+	WSH::Plane shape;
+
+	shape.point = col.offset * mtx;
+	shape.normal = transformNormal(col.normal, mtx);
+
+	result.shape = shape;
+	return result;
+}
+
+#undef func
+
+
+// ==============================
+//			Collision
+// ==============================
+
+bool WSH::CollideVisitor::operator()(const Sphere& a, const Sphere& b) {
+	const vec3f delta = a.center - b.center;
+	const float distanceSquared = dot(delta, delta);
+	const float distance = std::sqrt(distanceSquared);
+
+	if (b.inside) {
+		// Keep the complete particle sphere inside the collider sphere.
+		const float allowedDistance = std::max(0.0f, b.radius - a.radius);
+		if (distance <= allowedDistance)
+			return false;
+
+		normal = -safeNormal(delta, distance);
+		penetration = distance - allowedDistance;
+		return true;
 	}
 
-	if (!(distSq < rr * rr))
+	const float minimumDistance = a.radius + b.radius;
+	if (distance >= minimumDistance)
 		return false;
 
-	const float dist = std::sqrt(distSq);
-	normal = safeNormal(delta, dist);
-	penetration = rr - dist;
+	normal = safeNormal(delta, distance);
+	penetration = minimumDistance - distance;
 	return true;
 }
 
-func(Capsule,Capsule) {
-	const auto result = closestPoints(a.head, a.tail, b.head, b.tail);
-	const float rr = a.radius + b.radius;
 
-	if (!(result.distanceSquared < rr * rr))
+bool WSH::CollideVisitor::operator()(const Sphere& a, const Capsule& b) {
+	const vec3f closest = closestPointOnSegment(a.center, b.head, b.tail);
+	const vec3f delta = a.center - closest;
+	const float distance = length(delta);
+
+	if (b.inside) {
+		// Keep the complete particle sphere inside the capsule volume.
+		const float allowedDistance = std::max(0.0f, b.radius - a.radius);
+		if (distance <= allowedDistance)
+			return false;
+
+		normal = -safeNormal(delta, distance);
+		penetration = distance - allowedDistance;
+		return true;
+	}
+
+	const float minimumDistance = a.radius + b.radius;
+	if (distance >= minimumDistance)
 		return false;
 
-	const float dist = std::sqrt(result.distanceSquared);
-	normal = safeNormal(result.delta, dist);
-	penetration = rr - dist;
+	normal = safeNormal(delta, distance);
+	penetration = minimumDistance - distance;
 	return true;
 }
-#undef func
-#undef func_m
+
+
+bool WSH::CollideVisitor::operator()(const Capsule& a, const Sphere& b) {
+	// Here the sphere is B, so the correction normal for A is opposite
+	// to the correction direction returned by Sphere-vs-Capsule.
+	const vec3f closest = closestPointOnSegment(b.center, a.head, a.tail);
+	const vec3f delta = closest - b.center;
+	const float distance = length(delta);
+
+	if (b.inside) {
+		const float allowedDistance = std::max(0.0f, b.radius - a.radius);
+		if (distance <= allowedDistance)
+			return false;
+
+		normal = -safeNormal(delta, distance);
+		penetration = distance - allowedDistance;
+		return true;
+	}
+
+	const float minimumDistance = a.radius + b.radius;
+	if (distance >= minimumDistance)
+		return false;
+
+	normal = safeNormal(delta, distance);
+	penetration = minimumDistance - distance;
+	return true;
+}
+
+
+bool WSH::CollideVisitor::operator()(const Capsule& a, const Capsule& b) {
+	const SegmentClosestResult result = closestPoints(
+		a.head, a.tail, b.head, b.tail
+	);
+	const float distance = std::sqrt(result.distanceSquared);
+
+	if (b.inside) {
+		const float allowedDistance = std::max(0.0f, b.radius - a.radius);
+		if (distance <= allowedDistance)
+			return false;
+
+		normal = -safeNormal(result.delta, distance);
+		penetration = distance - allowedDistance;
+		return true;
+	}
+
+	const float minimumDistance = a.radius + b.radius;
+	if (distance >= minimumDistance)
+		return false;
+
+	normal = safeNormal(result.delta, distance);
+	penetration = minimumDistance - distance;
+	return true;
+}
+
+
+bool WSH::CollideVisitor::operator()(const Sphere& a, const Plane& b) {
+	// The plane is one-sided: its normal points toward the permitted half-space.
+	const float signedDistance =
+		dot(a.center - b.point, b.normal) - a.radius;
+
+	if (signedDistance >= 0.0f)
+		return false;
+
+	normal = b.normal;
+	penetration = -signedDistance;
+	return true;
+}
+
+
+bool WSH::CollideVisitor::operator()(const Plane& a, const Sphere& b) {
+	if (!operator()(b, a))
+		return false;
+
+	normal = -normal;
+	return true;
+}
+
+
+bool WSH::CollideVisitor::operator()(const Capsule& a, const Plane& b) {
+	const float headDistance = dot(a.head - b.point, b.normal);
+	const float tailDistance = dot(a.tail - b.point, b.normal);
+	const float signedDistance = std::min(headDistance, tailDistance) - a.radius;
+
+	if (signedDistance >= 0.0f)
+		return false;
+
+	normal = b.normal;
+	penetration = -signedDistance;
+	return true;
+}
+
+
+bool WSH::CollideVisitor::operator()(const Plane& a, const Capsule& b) {
+	if (!operator()(b, a))
+		return false;
+
+	normal = -normal;
+	return true;
+}
+
+
+bool WSH::CollideVisitor::operator()(const Plane&, const Plane&) {
+	return false;
+}

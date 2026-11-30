@@ -1,3 +1,9 @@
+#pragma once
+
+#include <cstdint>
+#include <vector>
+#include <variant>
+
 #include <def/vec3.h>
 #include <def/mtx.h>
 
@@ -9,6 +15,7 @@ struct ColliderHandle {
 	ColliderId id;
 	ColliderGen gen;
 };
+
 namespace std {
 	template<>
 	struct hash<ColliderHandle> {
@@ -22,7 +29,6 @@ namespace std {
 struct Contact {
 	ColliderHandle other;
 
-	// vec3f point;
 	vec3f normal;
 	float penetration;
 };
@@ -48,47 +54,43 @@ struct DynamicBitset {
 //			Local
 // ==============================
 
-
-// Collider shape
 namespace CLSH {
-	
+
 	struct Sphere {
 		vec3f offset;
 		float radius;
+		bool inside = false;
 	};
 
 	struct Capsule {
 		vec3f offset;
 		vec3f tail;
 		float radius;
+		bool inside = false;
 	};
+
+	// The positive side of the plane normal is the permitted side.
+	struct Plane {
+		vec3f offset;
+		vec3f normal{0.0f, 0.0f, 1.0f};
+	};
+
 };
 
-using ColliderData = std::variant<CLSH::Sphere,CLSH::Capsule>;
-
-// struct ColliderLayer {
-// 	// invalid = 0
-
-// 	ColliderLayer(): value(0) {}
-// 	ColliderLayer(uint64_t layerId): value(layerId) {}
-// 	uint64_t value;
-
-// 	static ColliderLayer latest;
-// 	static ColliderLayer createNewLayer() {
-// 		ColliderLayer layer = ++latest.value;
-// 		return layer;
-// 	}
-// };
+using ColliderData = std::variant<
+	CLSH::Sphere,
+	CLSH::Capsule,
+	CLSH::Plane
+>;
 
 using ColliderLayer = DynamicBitset;
 
 struct Collider {
 	NodeHandle node;
 	ColliderData data;
-	ColliderLayer layer; // 自分
-	ColliderLayer mask; // 衝突相手
+	ColliderLayer layer;
+	ColliderLayer mask;
 };
-
 
 
 // ==============================
@@ -98,17 +100,24 @@ struct Collider {
 struct WorldCollider;
 
 namespace WSH {
+
 	struct Sphere {
 		vec3f center{};
 		float radius = 0.0f;
+		bool inside = false;
 	};
 
 	struct Capsule {
 		vec3f head{};
 		vec3f tail{};
 		float radius = 0.0f;
+		bool inside = false;
 	};
 
+	struct Plane {
+		vec3f point{};
+		vec3f normal{0.0f, 0.0f, 1.0f};
+	};
 
 
 	#define func(Type) WorldCollider operator()(const CLSH::Type& col) const;
@@ -117,33 +126,37 @@ namespace WSH {
 
 		func(Sphere)
 		func(Capsule)
+		func(Plane)
 	};
 	#undef func
 
-	#define func(AType,BType) bool operator()(const AType& a, const BType& b);
-	#define func_m(AType,BType) func(BType,AType); func(AType,BType);
 	struct CollideVisitor {
+		// The normal points from B toward A. It is the correction direction
+		// for A, and the opposite correction direction for B.
 		vec3f normal;
-		float penetration = 0;
+		float penetration = 0.0f;
 
-		func(Sphere,Sphere)
-		func_m(Sphere,Capsule)
-		func(Capsule,Capsule)
+		bool operator()(const Sphere& a, const Sphere& b);
+		bool operator()(const Sphere& a, const Capsule& b);
+		bool operator()(const Capsule& a, const Sphere& b);
+		bool operator()(const Capsule& a, const Capsule& b);
+		bool operator()(const Sphere& a, const Plane& b);
+		bool operator()(const Plane& a, const Sphere& b);
+		bool operator()(const Capsule& a, const Plane& b);
+		bool operator()(const Plane& a, const Capsule& b);
+		bool operator()(const Plane& a, const Plane& b);
 	};
-	#undef func
-	#undef func_m
 
 }
 
 using WorldShape = std::variant<
 	WSH::Sphere,
-	WSH::Capsule
+	WSH::Capsule,
+	WSH::Plane
 >;
 
-// narrowphaseで用いる、純粋な空間や形状の情報を持つデータ
 struct WorldCollider {
 	WorldShape shape;
-	// AABB bounds;
 };
 
 
