@@ -82,18 +82,6 @@ float solveDistanceConstraint(
 }
 
 
-vec3f fromArray(const std::array<float, 3>& value) {
-	return {value[0], value[1], value[2]};
-}
-
-
-Quat fromArray(const std::array<float, 4>& value) {
-	Quat result{value[0], value[1], value[2], value[3]};
-	result.normalize();
-	return result;
-}
-
-
 SpringBoneLimit convertLimit(const vrm10::SpringBoneLimit& source) {
 	SpringBoneLimit result;
 	result.shape = std::visit(
@@ -103,20 +91,18 @@ SpringBoneLimit convertLimit(const vrm10::SpringBoneLimit& source) {
 			if constexpr (std::is_same_v<T, vrm10::ConeLimit>) {
 				return SpringBoneConeLimit{
 					.angle = limit.angle,
-					.rotation = fromArray(limit.rotation)
+					.rotation = limit.rotation
 				};
-			}
-			else if constexpr (std::is_same_v<T, vrm10::HingeLimit>) {
+			} else if constexpr (std::is_same_v<T, vrm10::HingeLimit>) {
 				return SpringBoneHingeLimit{
 					.angle = limit.angle,
-					.rotation = fromArray(limit.rotation)
+					.rotation = limit.rotation
 				};
-			}
-			else {
+			} else {
 				return SpringBoneSphericalLimit{
 					.pitch = limit.pitch,
 					.yaw = limit.yaw,
-					.rotation = fromArray(limit.rotation)
+					.rotation = limit.rotation
 				};
 			}
 		},
@@ -140,7 +126,7 @@ Quat getAxisRotation(const vec3f& boneAxis) {
 	// VRMC_springBone_limit aligns the limit's +Y axis with the rest
 	// Head-to-Tail direction using the shortest rotation.
 	const vec3f axis = boneAxis.normalized();
-	if (axis.y <= -1.0f + 1e-6f)
+	if (axis.y <= -1.0f + def::epsilon)
 		return {1.0f, 0.0f, 0.0f, 0.0f};
 
 	Quat result{
@@ -303,7 +289,7 @@ float solveAngularLimit(
 struct StandardColliderVisitor {
 	ColliderData operator()(const vrm10::SphereCollider& shape) const {
 		return CLSH::Sphere{
-			.offset = fromArray(shape.offset),
+			.offset = shape.offset,
 			.radius = shape.radius,
 			.inside = false
 		};
@@ -311,8 +297,8 @@ struct StandardColliderVisitor {
 
 	ColliderData operator()(const vrm10::CapsuleCollider& shape) const {
 		return CLSH::Capsule{
-			.offset = fromArray(shape.offset),
-			.tail = fromArray(shape.tail),
+			.offset = shape.offset,
+			.tail = shape.tail,
 			.radius = shape.radius,
 			.inside = false
 		};
@@ -323,7 +309,7 @@ struct StandardColliderVisitor {
 struct ExtendedColliderVisitor {
 	ColliderData operator()(const vrm10::SphereExtendedCollider& shape) const {
 		return CLSH::Sphere{
-			.offset = fromArray(shape.offset),
+			.offset = shape.offset,
 			.radius = shape.radius,
 			.inside = shape.inside
 		};
@@ -331,8 +317,8 @@ struct ExtendedColliderVisitor {
 
 	ColliderData operator()(const vrm10::CapsuleExtendedCollider& shape) const {
 		return CLSH::Capsule{
-			.offset = fromArray(shape.offset),
-			.tail = fromArray(shape.tail),
+			.offset = shape.offset,
+			.tail = shape.tail,
 			.radius = shape.radius,
 			.inside = shape.inside
 		};
@@ -340,8 +326,8 @@ struct ExtendedColliderVisitor {
 
 	ColliderData operator()(const vrm10::PlaneExtendedCollider& shape) const {
 		return CLSH::Plane{
-			.offset = fromArray(shape.offset),
-			.normal = fromArray(shape.normal)
+			.offset = shape.offset,
+			.normal = shape.normal
 		};
 	}
 };
@@ -696,7 +682,7 @@ void SpringBoneSystem::init(Avatar& avatar, const LoadData& ld) {
 			param.stiffness = joint.stiffness;
 			param.dragForce = joint.dragForce;
 			param.gravityPower = joint.gravityPower;
-			param.gravityDir = fromArray(joint.gravityDir);
+			param.gravityDir = joint.gravityDir;
 			param.hitRadius = joint.hitRadius;
 
 			// The final joint is only a tail and is not a simulated head.
