@@ -37,8 +37,7 @@ vec3f toEvaluationVector(
 	bool useCenter,
 	const Mtx& inverseCenter
 ) {
-	// Gravity is defined in world space. Convert it to center space only
-	// because the simulated particle positions are stored in that space.
+	// World-space displacement is converted as a vector, without translation.
 	return useCenter ? transformVector(worldVector, inverseCenter) : worldVector;
 }
 
@@ -82,10 +81,10 @@ SpringBoneChain::SpringBoneChain(
 	hasCenter(center.isValid()),
 	avatar(avatar) {
 
-	const size_t pairCount = nodes.size() - 1;
-
 	if (nodes.size() < 2)
 		throw std::runtime_error("joint.size() < 2");
+
+	const size_t pairCount = nodes.size() - 1;
 
 	if (params.size() < pairCount || probes.size() != pairCount)
 		throw std::runtime_error("Invalid SpringBone pair data");
@@ -159,6 +158,8 @@ void SpringBoneChain::update(float dt) {
 		inverseCenter = Mtx::inverse(centerMatrix);
 	}
 
+	auto& colSys = phSys.colliderSys;
+
 	for (JointState& state: joints) {
 		const Mtx headMatrix = nodeReg.getGlobalMtx(state.head);
 		const vec3f headPosition = toEvaluationPoint(
@@ -171,15 +172,18 @@ void SpringBoneChain::update(float dt) {
 		restDirection = toEvaluationVector(
 			restDirection, hasCenter, inverseCenter
 		);
-		if (length(restDirection) <= def::epsilon) restDirection = {0.0f, -1.0f, 0.0f};
-		else restDirection.normalize();
+		if (length(restDirection) <= def::epsilon)
+			restDirection = {0.0f, -1.0f, 0.0f};
+		else
+			restDirection.normalize();
 
 		const float drag = std::clamp(state.params.dragForce, 0.0f, 1.0f);
 		const float damping = std::pow(1.0f - drag, dt * 60.0f);
 		const vec3f inertia = (state.currTail - state.prevTail) * damping;
 
 		// Gravity is a world-space force even when a center space is used.
-		const vec3f gravityWorld = state.params.gravityDir * state.params.gravityPower;
+		const vec3f gravityWorld =
+			state.params.gravityDir * state.params.gravityPower;
 		const vec3f gravity = toEvaluationVector(
 			gravityWorld, hasCenter, inverseCenter
 		);
@@ -191,15 +195,52 @@ void SpringBoneChain::update(float dt) {
 			+ restDirection * (std::max(0.0f, state.params.stiffness) * dt)
 			+ gravity * dt;
 
-		constrainLength(nextTail, headPosition, state.boneLength, restDirection);
+		auto& probe = colSys.getData<CLSH::Sphere>(state.colHdl);
 
-		auto& colSys = phSys.colliderSys;
-		colSys.getData<CLSH::Sphere>(state.colHdl).offset = nextTail;
-		// colSys.tick();
-		for (auto& contact: colSys.getContact(state.colHdl)) {
-			nextTail += contact.normal * contact.penetration;
+		// Alternate the bone-length and collision constraints. Each query
+		// rebuilds the probe's world shape from its current evaluation-space
+		// position, so contacts are from this iteration rather than last frame.
+		static constexpr uint32_t constraintIterations = 12;
+		for (uint32_t iteration = 0;
+			iteration < constraintIterations;
+			++iteration) {
+
+			constrainLength(
+				nextTail,
+				headPosition,
+				state.boneLength,
+				restDirection
+			);
+
+			probe.offset = nextTail;
+
+			const auto& contacts = colSys.queryContacts(state.colHdl);
+			float maxPenetration = 0.0f;
+
+			for (const Contact& contact: contacts) {
+				maxPenetration = std::max(
+					maxPenetration,
+					contact.penetration
+				);
+
+				// Contact normals and penetration are in world space.
+				// Convert the displacement into the simulation's evaluation space.
+				const vec3f correctionWorld =
+					contact.normal * contact.penetration;
+				nextTail += toEvaluationVector(
+					correctionWorld,
+					hasCenter,
+					inverseCenter
+				);
+			}
+
+			// No correction means the length and collision constraints are
+			// simultaneously satisfied at the start of this iteration.
+			if (maxPenetration <= def::epsilon)
+				break;
 		}
 
+		probe.offset = nextTail;
 		state.currTail = nextTail;
 
 		const vec3f nextTailWorld = toWorldPoint(
@@ -211,7 +252,7 @@ void SpringBoneChain::update(float dt) {
 		targetDirection.normalize();
 
 		Node& headNode = nodeReg.get(state.head);
-		headNode.mtx.rotate( Quat::fromTo(state.boneAxis, targetDirection) );
+		headNode.mtx.rotate(Quat::fromTo(state.boneAxis, targetDirection));
 
 		avatar->refreshSubtree(state.head);
 	}
@@ -325,10 +366,13 @@ void SpringBoneSystem::init(Avatar& avatar, const LoadData& ld) {
 
 		// Springが衝突対象とするLayer
 		DynamicBitset mask;
-
 		for (const auto& grIdx : spring.colliderGroups) {
 			mask.set(grIdx.value);
 		}
+
+		const NodeHandle center = spring.center.has_value()
+			? avatar.model.nodeHandles[spring.center->value]
+			: NodeHandle::invalid();
 
 		// Joint情報を読み込む
 		for (const auto& joint : spring.joints) {
@@ -355,18 +399,16 @@ void SpringBoneSystem::init(Avatar& avatar, const LoadData& ld) {
 
 			probe.data = sphere;
 
-			// Node追従ではなく、シミュレーション位置を直接更新する
-			probe.node = NodeHandle::invalid();
+			// Simulation position is expressed in center space (or world space
+			// when no center is configured), so use the matching transform.
+			probe.node = center;
 			probe.mask = mask;
+
 			ColliderHandle hdl = colSys.add(probe);
 
 			colHandles.push_back(hdl);
 			probes.push_back(hdl);
 		}
-
-		NodeHandle center = spring.center.has_value()
-			? avatar.model.nodeHandles[spring.center->value]
-			: NodeHandle::invalid();
 
 		add(SpringBoneChain(
 			&avatar,
