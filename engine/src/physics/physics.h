@@ -2,19 +2,21 @@
 #include <core/avatarSystem.h>
 #include <physics/springBone.h>
 #include <physics/collider.h>
-#include <physics/util.h>
 
 
-class PhysicsSystem {
-	SpringBoneSystem springBoneSys;
+struct CollideInfo {
+
+};
+
+
+struct PhysicsSystem {
 	ColliderSystem colliderSys;
 
 
-public:
 	void init(Avatar& avatar, const LoadData& ld);
 
 	void tick(float dt) {
-		springBoneSys.tick(dt);
+		colliderSys.tick();
 	}
 };
 
