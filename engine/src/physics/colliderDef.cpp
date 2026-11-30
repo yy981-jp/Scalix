@@ -1,3 +1,6 @@
+#include <algorithm>
+#include <cmath>
+
 #include <physics/colliderDef.h>
 #include <util/math.h>
 
@@ -26,8 +29,6 @@ func(Capsule) {
 	return wcl;
 }
 #undef func
-
-
 
 
 
@@ -105,38 +106,55 @@ SegmentClosestResult closestPoints(
 }
 
 
+namespace {
+
+vec3f safeNormal(const vec3f& delta, float distance) {
+	if (distance <= 1e-6f)
+		return {0.0f, 1.0f, 0.0f};
+	return delta / distance;
+}
+
+} // namespace
+
+
 // collide
 #define func(AType,BType) bool WSH::CollideVisitor::operator()(const AType& a, const BType& b)
-#define func_m(AType,BType) func(BType,AType) { return this->operator()(b,a); } func(AType,BType)
+#define func_m(AType,BType) \
+func(BType,AType) { \
+	if (!this->operator()(b, a)) return false; \
+	normal = -normal; \
+	return true; \
+} \
+func(AType,BType)
+
 func(Sphere,Sphere) {
-	float rr = a.radius + b.radius;
-	vec3f delta = a.center - b.center;
-	float distSq = dot(delta, delta);
+	const float rr = a.radius + b.radius;
+	const vec3f delta = a.center - b.center;
+	const float distSq = dot(delta, delta);
 
 	if (!(distSq < rr * rr))
 		return false;
 
-	float dist = std::sqrt(distSq);
-	normal = delta / dist;
+	const float dist = std::sqrt(distSq);
+	normal = safeNormal(delta, dist);
 	penetration = rr - dist;
 	return true;
 }
 
 func_m(Sphere,Capsule) {
-	float rr = a.radius + b.radius;
+	const float rr = a.radius + b.radius;
 	const vec3f& p = a.center;
 	const vec3f& seg_a = b.head;
 	const vec3f& seg_b = b.tail;
 
 	const vec3f ab = seg_b - seg_a;
 	const vec3f ap = p - seg_a;
-
 	const float denom = dot(ab, ab);
 
 	float distSq;
 	vec3f delta;
 	if (denom <= 0.0f) {
-		distSq = dot(ap,ap);
+		distSq = dot(ap, ap);
 		delta = ap;
 	} else {
 		float t = dot(ap, ab) / denom;
@@ -146,25 +164,25 @@ func_m(Sphere,Capsule) {
 		delta = p - q;
 		distSq = dot(delta, delta);
 	}
-	
-	if (!(distSq < (rr * rr)))
+
+	if (!(distSq < rr * rr))
 		return false;
 
-	float dist = std::sqrt(distSq);
-	normal = delta / dist;
+	const float dist = std::sqrt(distSq);
+	normal = safeNormal(delta, dist);
 	penetration = rr - dist;
 	return true;
 }
 
 func(Capsule,Capsule) {
 	const auto result = closestPoints(a.head, a.tail, b.head, b.tail);
-	float rr = a.radius + b.radius;
+	const float rr = a.radius + b.radius;
 
-	if (!(result.distanceSquared < (rr * rr)))
+	if (!(result.distanceSquared < rr * rr))
 		return false;
 
-	float dist = std::sqrt(result.distanceSquared);
-	normal = result.delta / dist;
+	const float dist = std::sqrt(result.distanceSquared);
+	normal = safeNormal(result.delta, dist);
 	penetration = rr - dist;
 	return true;
 }
