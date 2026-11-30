@@ -59,12 +59,13 @@ vec3f toWorldPoint(
 }
 
 
-void constrainLength(
+float solveDistanceConstraint(
 	vec3f& tail,
 	const vec3f& head,
 	float boneLength,
 	const vec3f& fallbackDirection
 ) {
+	const vec3f originalTail = tail;
 	vec3f direction = tail - head;
 	float currentLength = length(direction);
 
@@ -74,9 +75,10 @@ void constrainLength(
 	}
 
 	if (currentLength <= def::epsilon || boneLength <= def::epsilon)
-		return;
+		return 0.0f;
 
 	tail = head + direction * (boneLength / currentLength);
+	return length(tail - originalTail);
 }
 
 
@@ -242,7 +244,7 @@ void clampLimitDirection(vec3f& direction, const SpringBoneLimit& limit) {
 }
 
 
-void solveAngularLimit(
+float solveAngularLimit(
 	vec3f& tail,
 	const vec3f& headEvaluation,
 	const Mtx& headMatrix,
@@ -256,8 +258,9 @@ void solveAngularLimit(
 	const SpringBoneParams& params
 ) {
 	if (!params.limit)
-		return;
+		return 0.0f;
 
+	const vec3f originalTail = tail;
 	const vec3f headWorld = headMatrix.pos();
 	const vec3f tailWorld = toWorldPoint(tail, useCenter, centerMatrix);
 	vec3f tailDirectionWorld = tailWorld - headWorld;
@@ -288,11 +291,12 @@ void solveAngularLimit(
 
 	const float evaluationLength = length(constrainedEvaluationDirection);
 	if (evaluationLength <= def::epsilon)
-		return;
+		return 0.0f;
 
 	constrainedEvaluationDirection =
 		constrainedEvaluationDirection / evaluationLength;
 	tail = headEvaluation + constrainedEvaluationDirection * boneLength;
+	return length(tail - originalTail);
 }
 
 
@@ -411,9 +415,9 @@ SpringBoneChain::SpringBoneChain(
 		state.head = headNHdl;
 		state.tail = tailNHdl;
 		state.initialLocalRotation = nodeReg.get(headNHdl).baseMtx.rot();
-		state.prevTail = tailEvaluation;
 		state.currTail = tailEvaluation;
 		state.boneAxis = boneAxis;
+		state.contactNormals.reserve(4);
 		state.boneLength = boneLength;
 		state.params = params[i];
 		state.colHdl = probes[i];
@@ -434,6 +438,9 @@ SpringBoneChain::SpringBoneChain(
 
 
 void SpringBoneChain::update(float dt) {
+	if (!std::isfinite(dt) || dt <= def::epsilon)
+		return;
+
 	Mtx centerMatrix, inverseCenter;
 	if (hasCenter) {
 		centerMatrix = nodeReg.getGlobalMtx(center);
@@ -463,73 +470,45 @@ void SpringBoneChain::update(float dt) {
 		else
 			restDirection.normalize();
 
+		// Keep VRM's reference integration response while storing velocity
+		// explicitly. The force terms are multiplied by dt, matching the
+		// VRMC_springBone reference algorithm's Verlet-style prediction.
 		const float drag = std::clamp(state.params.dragForce, 0.0f, 1.0f);
 		const float damping = std::pow(1.0f - drag, dt * 60.0f);
-		const vec3f inertia = (state.currTail - state.prevTail) * damping;
 
 		const vec3f gravityWorld =
 			state.params.gravityDir * state.params.gravityPower;
 		const vec3f gravity = toEvaluationVector(
 			gravityWorld, hasCenter, inverseCenter
 		);
-
-		state.prevTail = state.currTail;
+		const vec3f springForce =
+			restDirection * std::max(0.0f, state.params.stiffness);
 
 		vec3f nextTail = state.currTail
-			+ inertia
-			+ restDirection * (std::max(0.0f, state.params.stiffness) * dt)
-			+ gravity * dt;
-
-		// VRMC_springBone_limit is applied immediately after inertia.
-		solveAngularLimit(
-			nextTail,
-			headPosition,
-			headMatrix,
-			parentMatrix,
-			state.initialLocalRotation,
-			centerMatrix,
-			hasCenter,
-			inverseCenter,
-			state.boneAxis,
-			state.boneLength,
-			state.params
-		);
+			+ state.velocity * (damping * dt)
+			+ (springForce + gravity) * dt;
 
 		auto& probe = colSys.getData<CLSH::Sphere>(state.colHdl);
+		state.contactNormals.clear();
 
-		// Alternate the fixed bone-length constraint and collision constraints.
-		// Contacts are queried from the current probe position on every iteration.
-		static constexpr uint32_t constraintIterations = 12;
+		// PBD: project the predicted position onto each hard constraint.
+		// The constraints are solved repeatedly because projecting one can
+		// slightly violate another (for example, collision vs. bone length).
+		static constexpr uint32_t constraintIterations = 16;
+		static constexpr float constraintTolerance = 1.0e-5f;
 		for (uint32_t iteration = 0;
 			iteration < constraintIterations;
 			++iteration) {
 
-			constrainLength(
+			float maxCorrection = solveDistanceConstraint(
 				nextTail,
 				headPosition,
 				state.boneLength,
 				restDirection
 			);
 
-			probe.offset = nextTail;
-			const auto& contacts = colSys.queryContacts(state.colHdl);
-
-			float maxPenetration = 0.0f;
-			for (const Contact& contact: contacts) {
-				maxPenetration = std::max(
-					maxPenetration,
-					contact.penetration
-				);
-
-				const vec3f correctionWorld =
-					contact.normal * contact.penetration;
-				nextTail += toEvaluationVector(
-					correctionWorld,
-					hasCenter,
-					inverseCenter
-				);
-
-				// The angular limit is applied after every collider response.
+			maxCorrection = std::max(
+				maxCorrection,
 				solveAngularLimit(
 					nextTail,
 					headPosition,
@@ -542,33 +521,67 @@ void SpringBoneChain::update(float dt) {
 					state.boneAxis,
 					state.boneLength,
 					state.params
+				)
+			);
+
+			// Refresh contacts after the previous constraint projections.
+			probe.offset = nextTail;
+			const auto& contacts = colSys.queryContacts(state.colHdl);
+			for (const Contact& contact: contacts) {
+				if (contact.penetration <= 0.0f)
+					continue;
+
+				const vec3f correctionWorld =
+					contact.normal * contact.penetration;
+				const vec3f correctionEvaluation = toEvaluationVector(
+					correctionWorld,
+					hasCenter,
+					inverseCenter
 				);
+				nextTail += correctionEvaluation;
+				maxCorrection = std::max(
+					maxCorrection,
+					length(correctionEvaluation)
+				);
+
+				// Keep one copy of each effective contact direction. These
+				// normals are used below for the velocity-level non-penetration
+				// response after all position constraints have converged.
+				const bool alreadyTracked = std::any_of(
+					state.contactNormals.begin(),
+					state.contactNormals.end(),
+					[&](const vec3f& normal) {
+						return dot(normal, contact.normal) > 0.9995f;
+					}
+				);
+				if (!alreadyTracked)
+					state.contactNormals.push_back(contact.normal);
 			}
 
-			if (maxPenetration <= def::epsilon)
+			if (maxCorrection <= constraintTolerance)
 				break;
 		}
 
-		constrainLength(
-			nextTail,
-			headPosition,
-			state.boneLength,
-			restDirection
-		);
-		solveAngularLimit(
-			nextTail,
-			headPosition,
-			headMatrix,
-			parentMatrix,
-			state.initialLocalRotation,
-			centerMatrix,
-			hasCenter,
-			inverseCenter,
-			state.boneAxis,
-			state.boneLength,
-			state.params
-		);
+		// PBD changes positions directly. Reconstruct velocity from the
+		// corrected displacement so collision/limit corrections are reflected
+		// in the next step, then remove only inward normal velocity. Tangential
+		// motion is retained; VRM has no friction or restitution parameter.
+		state.velocity = (nextTail - state.currTail) / dt;
+		vec3f velocityWorld = hasCenter
+			? transformVector(state.velocity, centerMatrix)
+			: state.velocity;
 
+		for (uint32_t pass = 0; pass < 2; ++pass) {
+			for (const vec3f& normal: state.contactNormals) {
+				const float inwardVelocity = dot(velocityWorld, normal);
+				if (inwardVelocity < 0.0f)
+					velocityWorld -= normal * inwardVelocity;
+			}
+		}
+
+		state.velocity = toEvaluationVector(
+			velocityWorld, hasCenter, inverseCenter
+		);
 		probe.offset = nextTail;
 		state.currTail = nextTail;
 

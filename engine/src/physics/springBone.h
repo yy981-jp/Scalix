@@ -61,11 +61,15 @@ class SpringBoneChain {
 		NodeHandle tail;
 		ColliderHandle colHdl;
 
-		vec3f prevTail{};
 		vec3f currTail{};
+		// Reconstructed velocity in the joint's evaluation space.
+		vec3f velocity{};
 		vec3f boneAxis{};
 		float boneLength = 0.0f;
 		Quat initialLocalRotation{};
+
+		// World-space contact normals used to remove inward velocity after projection.
+		std::vector<vec3f> contactNormals;
 
 		SpringBoneParams params;
 	};
