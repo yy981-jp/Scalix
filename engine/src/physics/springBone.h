@@ -68,8 +68,9 @@ class SpringBoneChain {
 		float boneLength = 0.0f;
 		Quat initialLocalRotation{};
 
-		// World-space contact normals used to remove inward velocity after projection.
+		// The most recent active set of world-space contact normals.
 		std::vector<vec3f> contactNormals;
+		std::vector<vec3f> iterationContactNormals;
 
 		SpringBoneParams params;
 	};

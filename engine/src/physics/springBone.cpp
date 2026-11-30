@@ -418,6 +418,7 @@ SpringBoneChain::SpringBoneChain(
 		state.currTail = tailEvaluation;
 		state.boneAxis = boneAxis;
 		state.contactNormals.reserve(4);
+		state.iterationContactNormals.reserve(4);
 		state.boneLength = boneLength;
 		state.params = params[i];
 		state.colHdl = probes[i];
@@ -490,6 +491,7 @@ void SpringBoneChain::update(float dt) {
 
 		auto& probe = colSys.getData<CLSH::Sphere>(state.colHdl);
 		state.contactNormals.clear();
+		state.iterationContactNormals.clear();
 
 		// PBD: project the predicted position onto each hard constraint.
 		// The constraints are solved repeatedly because projecting one can
@@ -526,6 +528,7 @@ void SpringBoneChain::update(float dt) {
 
 			// Refresh contacts after the previous constraint projections.
 			probe.offset = nextTail;
+			state.iterationContactNormals.clear();
 			const auto& contacts = colSys.queryContacts(state.colHdl);
 			for (const Contact& contact: contacts) {
 				if (contact.penetration <= 0.0f)
@@ -548,15 +551,21 @@ void SpringBoneChain::update(float dt) {
 				// normals are used below for the velocity-level non-penetration
 				// response after all position constraints have converged.
 				const bool alreadyTracked = std::any_of(
-					state.contactNormals.begin(),
-					state.contactNormals.end(),
+					state.iterationContactNormals.begin(),
+					state.iterationContactNormals.end(),
 					[&](const vec3f& normal) {
 						return dot(normal, contact.normal) > 0.9995f;
 					}
 				);
 				if (!alreadyTracked)
-					state.contactNormals.push_back(contact.normal);
+					state.iterationContactNormals.push_back(contact.normal);
 			}
+
+			// Keep normals from the latest iteration that still had contacts.
+			// This avoids accumulating obsolete normals as a probe moves around
+			// a curved collider during the projection loop.
+			if (!state.iterationContactNormals.empty())
+				state.contactNormals.swap(state.iterationContactNormals);
 
 			if (maxCorrection <= constraintTolerance)
 				break;
