@@ -49,7 +49,7 @@ PoseSolver::PoseSolver(Avatar& avatar): avatar(avatar) {
 		// 子ノードの「ローカル」位置オフセット(= このボーンの局所空間内での
 		// 子ボーンの向き)。実際のスキニングパイプラインが使う値そのもの。
 		bones[(size_t)cnct.bone].childLocalDir =
-			nodeReg.get(childHdl).mtx.pos().normalized();
+			nodeReg.get(childHdl).baseMtx.pos().normalized();
 	}
 
 
@@ -107,7 +107,7 @@ void PoseSolver::solve(const PoseFrame& frame) {
 		// 親の回転で挟み込む(サンドイッチする)方式だと式が成立しない。
 		Quat parentGlobalRotInv = Quat::inverse(parentGlobalRot);
 
-		node.mtx.setRot( parentGlobalRotInv * newGlobalRot );
+		node.baseMtx.setRot( parentGlobalRotInv * newGlobalRot );
 		bone.lastTargetDir = currentDir;
 		bone.lastSolvedGlobalRot = newGlobalRot;
 		bone.wasSolved = true;
@@ -126,11 +126,11 @@ void PoseSolver::solve(const PoseFrame& frame) {
 void PoseSolver::debug_(const PoseFrame& frame) {
 	for (auto& lm : frame.landmarks) {
 		if (lm.visibility < 0.5) continue;
-		debug.drawCross(lm.pos + vec3f{0,2,0}, 0.01f, 0xffff0000u);
+		dd.drawCross(lm.pos + vec3f{0,2,0}, 0.01f, 0xffff0000u);
 	}
 
 	for (const auto& c : poseConnections) {
-		debug.drawLine(
+		dd.drawLine(
 			frame.landmarks[static_cast<size_t>(c.a)].pos + vec3f{0,2,0},
 			frame.landmarks[static_cast<size_t>(c.b)].pos + vec3f{0,2,0}
 		);

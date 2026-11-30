@@ -33,8 +33,6 @@ void Avatar::refreshTransforms() {
 
 
 void Avatar::update(GlobalContext& ctx, float dt) {
-	refreshTransforms();
-
 	// --- 移動 ---
 	float fx = -lutsv.getSin(yaw);
 	float fz =  lutsv.getCos(yaw);
@@ -107,18 +105,31 @@ void Avatar::update(GlobalContext& ctx, float dt) {
 	// --- neck (pitch) ---
 	const NodeHandle& neckHandle = model.humanoid.bones[(size_t)HBT::neck];
 	auto& neckNode = nodeReg.get(neckHandle);
-	neckNode.mtx.setRot( Quat::fromAxisAngle({1,0,0}, head.pitch) );
+	neckNode.baseMtx.setRot( Quat::fromAxisAngle({1,0,0}, head.pitch) );
 
 	// --- head (yaw) ---
 	const NodeHandle& headHandle = model.humanoid.bones[(size_t)HBT::head];
 	auto& headNode = nodeReg.get(headHandle);
-	headNode.mtx.setRot( Quat::fromAxisAngle({0,1,0}, head.yaw) );
-
+	headNode.baseMtx.setRot( Quat::fromAxisAngle({0,1,0}, head.yaw) );
 
 	// update avatar mtx
 	avatarMtx.setPos(pos);
 	avatarMtx.setRot(Quat::fromAxisAngle({0,1,0}, yaw));
 	avatarMtx.setScale(scale);
+
+
+	// 基本姿勢を最終姿勢の初期値にする
+	for (auto& node: model.nodes) {
+		node.mtx = node.baseMtx;
+	}
+	// 基本姿勢からglobalMtxを構築
+	refreshTransforms();
+
+
+	// Modifier
+	springBoneSys.tick(dt);
+
+
 }
 
 
@@ -144,6 +155,7 @@ void Avatar::draw(Camera& cam) {
 }
 
 Avatar::Avatar(const AvatarId& id, LoadData& ld): id(id), speed(3) {
+	// ===== load処理 =====
 	const fs::path base = syspath.userdata / "avatars" / id.hex();
 	GltfType type = GltfType::binary;
 	std::string path = (base / "model.vrm").string();
@@ -156,6 +168,17 @@ Avatar::Avatar(const AvatarId& id, LoadData& ld): id(id), speed(3) {
 	model.init(ld);
 
 	visited.resize(model.nodes.size(), 0);
+	for (auto& node: model.nodes) {
+		node.mtx = node.baseMtx;
+	}
+
+	refreshTransforms();
+
+
+	// ===== 初期化処理 =====
+
+	springBoneSys.init(*this,ld);
+
 
 	// anim.init("test.sxa",*this);
 }

@@ -168,17 +168,35 @@ noderegがavatar*まで管理すべきだろうか? 責務としてavatar*の管
 
 model Asset, instance の静的分離方式の構想もあるが、今のところ実装予定はない
 
+物理システムには2種類ある
+- PhysicsSystem:
+	globalに存在し、colliderなどavatar間の干渉がある場合のシステムを格納するシステム
+	内部にColliderSystemなどが存在する
+- AvatarPhysicsSystem:
+	実際にAvatarPhysicsSystemという名前があるわけではないものの、Avatarが格納する物理システム群を指す
+	avatar間の干渉が必要なく、avatar内で完結するものがこれに分類される
+	例を挙げると、SpringBoneSystemなど
+
 
 %%%%%%%%%% TODO %%%%%%%%%%
-Humanoid::init(): VRM.h(external)の修正が必要そう
-	-> VRM10.hとして新しく作る
+collider: springboneで正常に動いていない 修正必要
+Collider layer 整理が必要
 
-logを出力する仕組みが必要だ
+Scalix改名予定
+	"LibreWeft"
+	未来の自分へ
+	この名前が急に嫌になったとかじゃなければこの名前に変える
+	ただし、featureブランチの作業を終えて、mainブランチに統合してから、そこで作業する
+	ソースコード内の識別子の改名に関してもその際に行う
+	その時はブランチを切ったほうがmainをきれいに保てるかもしれんね
+	ついでにロゴも作り直しか... どうせなら糸だとか波だとかの感じの背景にプロジェクト名を乗せようか?
+	svgでそんなことできるんやろうか また調べよう
 
-SpringBone.cppの例外処理は必要なんだろうか? VRM10.hの責務では?
-	-> おそらく対処済み 確認がめんどいから後の自分頼んだ
 
 Collider周辺の整備を次の大きな目標とする
+	-> SpringBoneの衝突判定をColliderSystemに切り出す
+
+logを出力する仕組みが必要だ
 
 Engine::u_bonesはavatarSystemの責務か? ほかにも整理していきたい
 mesh::submit()使われてなくない? 使われてないコードをいつか一斉に整理したい
