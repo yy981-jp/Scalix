@@ -266,7 +266,7 @@ float solveAngularLimit(
 	vec3f tailDirectionWorld = tailWorld - headWorld;
 	const float directionLength = length(tailDirectionWorld);
 	if (directionLength <= def::epsilon)
-		return;
+		return 0.0f;
 
 	tailDirectionWorld = tailDirectionWorld / directionLength;
 
