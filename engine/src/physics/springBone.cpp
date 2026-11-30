@@ -194,6 +194,7 @@ void SpringBoneChain::update(float dt) {
 		constrainLength(nextTail, headPosition, state.boneLength, restDirection);
 
 		auto& colSys = phSys.colliderSys;
+		colSys.getData<CLSH::Sphere>(state.colHdl).offset = nextTail;
 		// colSys.tick();
 		for (auto& contact: colSys.getContact(state.colHdl)) {
 			nextTail += contact.normal * contact.penetration;

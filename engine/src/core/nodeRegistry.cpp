@@ -51,7 +51,7 @@ bool NodeRegistry::isAlive(NodeHandle h) const {
 }
 
 NodeRegistry::Entry& NodeRegistry::getEntry(NodeHandle h) {
-	if (!isAlive(h)) throw std::runtime_error("NodeRegistry::getId():: is not allive");
+	if (!isAlive(h)) throw std::runtime_error("NodeRegistry: Handle is invalid");
 	return records[h.id];
 }
 

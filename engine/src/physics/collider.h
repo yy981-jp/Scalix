@@ -166,8 +166,14 @@ public:
 	};
 
 
-	void setPos(ColliderHandle handle, const vec3f& pos) {
-		
+	template<typename T>
+	T& getData(ColliderHandle handle) {
+		if (!isAlive(handle)) throw std::runtime_error("ColliderSystem: Handle is invalid");
+		auto& data = colliders[handle.id].data;
+		if (std::holds_alternative<T>(data)) {
+			return std::get<T>(data);
+		}
+		throw std::runtime_error("ColliderSystem::getData(): bad variant access");
 	}
 
 };

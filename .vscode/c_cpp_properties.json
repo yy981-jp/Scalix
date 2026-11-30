@@ -10,7 +10,7 @@
 				"UNICODE",
 				"_UNICODE"
 			],
-			"compilerPath": "C:\\msys64\\mingw64\\bin\\gcc.exe",
+			"compilerPath": "C:\\msys64\\ucrt64\\bin\\gcc.exe",
 			"intelliSenseMode": "windows-gcc-x64",
 			"compileCommands": "${workspaceFolder}/engine/build/compile_commands.json"
 		}
