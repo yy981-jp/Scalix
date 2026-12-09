@@ -42,8 +42,12 @@ void Avatar::update(GlobalContext& ctx, float dt) {
 
 	bool walking = false;
 
-	float rlMove = 0.7;
+	float rlMove = 0.7; // 前後移動から見た横移動の速度の倍率
 	float aplSpeed = speed * dt;
+
+	if (has(ctx.keyStat,KCode::Shift)) {
+		aplSpeed *= 1.5;
+	}
 
 	if (has(ctx.keyStat, KCode::W)) {
 		walking = true;
@@ -140,8 +144,6 @@ void Avatar::draw(Camera& cam) {
 	int headIdx = nodeReg.getId(headHandle);
 	if (headIdx < 0) return;
 
-	// globalTransform のTRS成分は非一様スケール／鏡映を完全には表せないため、
-	// 描画と同じグローバル行列から視点の位置・向きを取得する。
 	const auto& headMtx = globalMtx[headIdx];
 	vec3f lookDir = bx::mulXyz0({0.0f, 0.0f, 1.0f}, headMtx.data());
 	lookDir.normalize();

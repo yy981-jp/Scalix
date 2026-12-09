@@ -91,6 +91,22 @@ class ColliderSystem {
 		return true;
 	}
 
+	void updateWorldShape_core(ColliderId colId, WorldCollider& wcl, WSH::UpdateVisitor& vis) {
+		const Collider& collider = colliders[colId];
+		// WorldCollider::shape を構築
+		if (nodeReg.isAlive(collider.node)) {
+			vis.mtx = nodeReg.getGlobalMtx(collider.node);
+		} else {
+			vis.mtx = {};
+		}
+		wcl = std::visit(
+			vis,
+			collider.data
+		);
+
+		wcls[colId] = wcl;
+	}
+
 
 public:
 	ColliderHandle add(const Collider& collider) {
@@ -152,29 +168,20 @@ public:
 		return contacts[hdl.id];
 	}
 
-
 	void updateWorldShapes() {
 		wcls.resize(records.size());
 
+		WorldCollider wcl;
+		WSH::UpdateVisitor vis;
 		for (ColliderId id: alive) {
-			const Collider& collider = colliders[id];
-
-			WorldCollider wcl;
-			// WorldCollider::shape を構築
-			if (nodeReg.isAlive(collider.node)) {
-				wcl = std::visit(
-					WSH::UpdateVisitor{nodeReg.getGlobalMtx(collider.node)},
-					collider.data
-				);
-			} else {
-				wcl = std::visit(
-					WSH::UpdateVisitor{.mtx = {}},
-					collider.data
-				);
-			}
-
-			wcls[id] = std::move(wcl);
+			updateWorldShape_core(id,wcl,vis);
 		}
+	}
+
+	void updateWorldShape(ColliderHandle hdl) {
+		WorldCollider wcl;
+		WSH::UpdateVisitor vis;
+		updateWorldShape_core(hdl.id,wcl,vis);
 	}
 
 
@@ -185,40 +192,37 @@ public:
 		if (!isAlive(hdl))
 			throw std::runtime_error("ColliderSystem: Handle is invalid");
 
+		// 指定colliderに関する既存の衝突情報をすべて削除
 		auto& result = contacts[hdl.id];
+		for (auto& res: result) {
+			auto& o_contacts = contacts[res.other.id];
+			for (size_t i = 0; i < o_contacts.size(); i++) {
+				if (o_contacts[i].other.id == hdl.id) {
+					std::swap(o_contacts[i],o_contacts.back());
+					o_contacts.pop_back();
+				}
+			}
+		}
 		result.clear();
 
-		updateWorldShapes();
 
+		updateWorldShape(hdl);
 		const Collider& self = colliders[hdl.id];
 		const WorldCollider& selfWorld = wcls[hdl.id];
 
 		for (ColliderId otherId: alive) {
 			if (otherId == hdl.id) continue;
 
-			const Collider& other = colliders[otherId];
-			if (!canCollide(self, other)) continue;
-
-			WSH::CollideVisitor colVis;
-			if (!std::visit(colVis, selfWorld.shape, wcls[otherId].shape))
-				continue;
-
-			result.push_back({
-				.other = {otherId, records[otherId].gen},
-				.normal = colVis.normal,
-				.penetration = colVis.penetration
-			});
+			collide(hdl.id, otherId);
 		}
 
 		return result;
 	}
 
 
-	std::vector<bool> broadPhase() {
-		std::vector<bool> enable;
-		enable.resize(alive.size(), true);
+	void broadPhase() {
 		// TODO
-		return enable;
+		
 	}
 
 
@@ -227,15 +231,13 @@ public:
 			ent.clear();
 		}
 		updateWorldShapes();
-		std::vector<bool> enable = broadPhase();
+		broadPhase();
 
 		const size_t aliveSize = alive.size();
 		// ia < ib を保証する
 		for (size_t ib = 0; ib < aliveSize; ib++) {
-			if (!enable[ib]) continue;
 			const ColliderId& b = alive[ib];
 			for (size_t ia = 0; ia < ib; ia++) {
-				if (!enable[ia]) continue;
 				const ColliderId& a = alive[ia];
 
 				collide(a, b);
