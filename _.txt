@@ -180,7 +180,7 @@ model Asset, instance の静的分離方式の構想もあるが、今のとこ�
 原則として表現はmtxに統一したため、Transform構造体は非推奨
 
 %%%%%%%%%% TODO %%%%%%%%%%
-Collider layer 整理が必要
+一人称カメラ位置、vrm準拠にする
 
 Scalix改名予定
 	"LibreWeft"
