@@ -179,6 +179,7 @@ public:
 	}
 
 	void updateWorldShape(ColliderHandle hdl) {
+		wcls.resize(records.size());
 		WorldCollider wcl;
 		WSH::UpdateVisitor vis;
 		updateWorldShape_core(hdl.id,wcl,vis);
