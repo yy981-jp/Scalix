@@ -644,9 +644,9 @@ void SpringBoneChain::update(float dt) {
 
 			}
 
-			// Keep the latest angular-limit boundary directions for velocity
-			// projection. If the limit is inactive in this iteration, discard
-			// the stale directions from earlier iterations.
+			// Keep the latest non-empty angular-limit boundary directions.
+			// A limit exactly on its boundary may produce no positional
+			// correction, but its outward velocity must still be constrained.
 			if (!state.iterationLimitNormals.empty())
 				state.limitNormals.swap(state.iterationLimitNormals);
 
