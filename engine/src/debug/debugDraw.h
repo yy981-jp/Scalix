@@ -21,6 +21,7 @@ struct DebugDraw {
 	bool showColliders = true;
 	bool showContactNormals = true;
 	bool showSpringBoneTrajectories = true;
+	bool showSpringBoneStats = false;
 
 	bool isEmpty() const { return points.empty(); }
 
