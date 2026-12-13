@@ -61,16 +61,18 @@ class SpringBoneChain {
 		NodeHandle tail;
 		ColliderHandle colHdl;
 
+		// Verlet history in the joint's evaluation space.
+		vec3f prevTail{};
 		vec3f currTail{};
-		// Reconstructed velocity in the joint's evaluation space.
-		vec3f velocity{};
+		vec3f currHead{};
 		vec3f boneAxis{};
 		float boneLength = 0.0f;
 		Quat initialLocalRotation{};
 
-		// The most recent active set of world-space contact normals.
+		// Active constraint directions used to remove outward displacement.
 		std::vector<vec3f> contactNormals;
-		std::vector<vec3f> iterationContactNormals;
+		std::vector<vec3f> limitNormals;
+		std::vector<vec3f> iterationLimitNormals;
 
 		SpringBoneParams params;
 	};
