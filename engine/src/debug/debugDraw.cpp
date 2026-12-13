@@ -130,9 +130,21 @@ void DebugDraw::render(bgfx::ProgramHandle program) {
 		return;
 	}
 
-	const uint32_t numVertices = static_cast<uint32_t>(points.size());
-	bgfx::TransientVertexBuffer tvb;
+	uint32_t numVertices = static_cast<uint32_t>(points.size());
+	const uint32_t availableVertices =
+		bgfx::getAvailTransientVertexBuffer(numVertices, layout);
+	if (availableVertices < numVertices) {
+		// Keep complete line segments when the transient buffer is full.
+		numVertices = availableVertices & ~uint32_t{1};
+		points.resize(numVertices);
+		colors.resize(numVertices);
+	}
+	if (numVertices < 2) {
+		reset();
+		return;
+	}
 
+	bgfx::TransientVertexBuffer tvb;
 	bgfx::allocTransientVertexBuffer(&tvb, numVertices, layout);
 
 	struct PosColorVertex {
