@@ -21,8 +21,8 @@ bool canCollide(const Collider& a, const Collider& b) {
 
 
 bool ColliderSystem::collide(const ColliderId& a_id, const ColliderId& b_id) {
-	// if (!canCollide(colliders[a_id], colliders[b_id]))
-	// 	return false;
+	if (!canCollide(colliders[a_id], colliders[b_id]))
+		return false;
 
 	const auto& a = wcls[a_id];
 	const auto& b = wcls[b_id];
