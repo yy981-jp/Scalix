@@ -3,7 +3,6 @@
 
 #include <physics/colliderDef.h>
 #include <util/math.h>
-#include <debug/debugDraw.h>
 
 
 namespace {
@@ -142,7 +141,6 @@ func(Sphere) {
 	shape.radius = col.radius * maxAbsComponent(mtx.scale());
 	shape.inside = col.inside;
 
-	dd.drawCross(shape.center,shape.radius, 0x000000ff);
 
 	result.shape = shape;
 	return result;

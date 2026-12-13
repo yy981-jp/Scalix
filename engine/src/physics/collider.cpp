@@ -160,12 +160,16 @@ const std::vector<Contact>& ColliderSystem::queryContacts(ColliderHandle hdl) {
 
 
 	updateWorldShape(hdl);
-	const Collider& self = colliders[hdl.id];
-	const WorldCollider& selfWorld = wcls[hdl.id];
 
+	// Other colliders may have moved earlier in this frame (for example,
+	// when a parent SpringBone chain was already solved). Refresh each
+	// candidate before testing it rather than using the previous frame's cache.
+	WorldCollider otherWorld;
+	WSH::UpdateVisitor visitor;
 	for (ColliderId otherId: alive) {
 		if (otherId == hdl.id) continue;
 
+		updateWorldShape_core(otherId, otherWorld, visitor);
 		collide(hdl.id, otherId);
 	}
 
@@ -194,3 +198,48 @@ void ColliderSystem::tick() {
 		}
 	}
 };
+
+
+namespace {
+
+struct ColliderDebugVisitor {
+	void operator()(const WSH::Sphere& shape) const {
+		dd.drawSphere(shape.center, shape.radius, 0x000000ffu, 16);
+		dd.drawCross(
+			shape.center,
+			std::max(shape.radius * 0.04f, 0.002f),
+			0x000000ffu
+		);
+	}
+
+	void operator()(const WSH::Capsule& shape) const {
+		dd.drawCapsule(
+			shape.head,
+			shape.tail,
+			shape.radius,
+			0x000000ffu
+		);
+	}
+
+	void operator()(const WSH::Plane& shape) const {
+		dd.drawCross(shape.point, 0.025f, 0x000000ffu);
+		dd.drawLine(
+			shape.point,
+			shape.point + shape.normal * 0.08f,
+			0xff00ffffu
+		);
+	}
+};
+
+} // namespace
+
+
+void ColliderSystem::drawDebug() {
+	if (!dd.showColliders)
+		return;
+
+	// Draw from current node transforms, after the avatar and SpringBone update.
+	updateWorldShapes();
+	for (ColliderId id: alive)
+		std::visit(ColliderDebugVisitor{}, wcls[id].shape);
+}

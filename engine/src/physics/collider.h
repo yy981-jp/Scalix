@@ -92,6 +92,7 @@ public:
 	}
 
 	void tick();
+	void drawDebug();
 
 
 	template<typename T>
