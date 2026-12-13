@@ -73,20 +73,19 @@ class ColliderSystem {
 		const bool aConfigured =
 			a.layer.configured() || a.mask.configured();
 		const bool bConfigured =
-			!b.layer.configured() || !b.mask.configured();
+			b.layer.configured() || b.mask.configured();
 
-		// Layer / Mask を一切使わないCollider同士は従来どおり衝突させる。
+		// Layer / Mask を使わないCollider同士は衝突させる。
 		if (!aConfigured && !bConfigured) return true;
 
-		// どちらか一方のMaskが、相手のLayerを対象にしていれば衝突する。
-		return DynamicBitset::intersects(a.layer, b.mask)
-				|| DynamicBitset::intersects(b.layer, a.mask);
+		return DynamicBitset::intersects(a.mask, b.layer)
+			|| DynamicBitset::intersects(b.mask, a.layer);
 	}
 
 
 	bool collide(const ColliderId& a_id, const ColliderId& b_id) {
-		// if (!canCollide(colliders[a_id], colliders[b_id]))
-		// 	return false;
+		if (!canCollide(colliders[a_id], colliders[b_id]))
+			return false;
 
 		const auto& a = wcls[a_id];
 		const auto& b = wcls[b_id];
@@ -254,7 +253,7 @@ public:
 		const size_t aliveSize = alive.size();
 		// update AABB
 		for (size_t i = 0; i < aliveSize; i++) {
-			updateAABB(i);
+			updateAABB(alive[i]);
 		}
 
 		// ia < ib を保証する

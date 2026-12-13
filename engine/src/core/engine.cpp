@@ -211,8 +211,8 @@ void Engine::update(float dt) {
 		poseSolver->solve(frame);
 	}
 
-	avatarSystem.update(gctx,dt);
 	physicsSystem.tick(dt);
+	avatarSystem.update(gctx,dt);
 
 	mStat.relPos = {0, 0};
 }
