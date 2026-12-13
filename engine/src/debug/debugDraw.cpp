@@ -1,6 +1,9 @@
 #include <debug/debugDraw.h>
 #include <bgfx/bgfx.h>
 
+#include <cmath>
+#include <util/math.h>
+
 #include <def/view.h>
 
 DebugDraw dd;
@@ -34,6 +37,76 @@ void DebugDraw::drawCross(const vec3f& position, float size, uint32_t abgr) {
 	drawLine(position - y, position + y, abgr);
 	drawLine(position - z, position + z, abgr);
 }
+
+void DebugDraw::drawSphere(
+	const vec3f& center,
+	float radius,
+	uint32_t abgr,
+	uint32_t segments
+) {
+	if (radius <= 0.0f || segments < 3)
+		return;
+
+	constexpr float tau = 6.28318530718f;
+	for (uint32_t plane = 0; plane < 3; ++plane) {
+		auto pointAt = [&](float angle) {
+			const float c = std::cos(angle) * radius;
+			const float s = std::sin(angle) * radius;
+
+			switch (plane) {
+				case 0: return center + vec3f{c, s, 0.0f};
+				case 1: return center + vec3f{0.0f, c, s};
+				default: return center + vec3f{c, 0.0f, s};
+			}
+		};
+
+		vec3f previous = pointAt(0.0f);
+		for (uint32_t i = 1; i <= segments; ++i) {
+			const float angle = tau * static_cast<float>(i)
+				/ static_cast<float>(segments);
+			const vec3f current = pointAt(angle);
+			drawLine(previous, current, abgr);
+			previous = current;
+		}
+	}
+}
+
+
+void DebugDraw::drawCapsule(
+	const vec3f& head,
+	const vec3f& tail,
+	float radius,
+	uint32_t abgr
+) {
+	if (radius <= 0.0f)
+		return;
+
+	const vec3f axisDelta = tail - head;
+	const float axisLength = length(axisDelta);
+	if (axisLength <= 1e-6f) {
+		drawSphere(head, radius, abgr, 16);
+		return;
+	}
+
+	const vec3f axis = axisDelta / axisLength;
+	const vec3f reference = std::abs(axis.x) < 0.8f
+		? vec3f{1.0f, 0.0f, 0.0f}
+		: vec3f{0.0f, 1.0f, 0.0f};
+
+	vec3f side = vec3f::cross(axis, reference);
+	side = side / length(side) * radius;
+	vec3f up = vec3f::cross(axis, side);
+	up = up / length(up) * radius;
+
+	drawLine(head + side, tail + side, abgr);
+	drawLine(head - side, tail - side, abgr);
+	drawLine(head + up, tail + up, abgr);
+	drawLine(head - up, tail - up, abgr);
+
+	drawSphere(head, radius, abgr, 12);
+	drawSphere(tail, radius, abgr, 12);
+}
+
 
 void DebugDraw::drawQuat(const vec3f& position, const Quat& rotation, float size) {
 	auto rotate = [&rotation](const vec3f& v) -> vec3f {

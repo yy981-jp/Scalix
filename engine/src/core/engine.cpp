@@ -221,6 +221,7 @@ void Engine::update(float dt) {
 void Engine::draw() {
 	avatarSystem.draw(shaders[static_cast<size_t>(ShaderId::tex)], u_bones);
 	grid.draw(shaders[static_cast<size_t>(ShaderId::grid)]);
+	physicsSystem.colliderSys.drawDebug();
 	dd.render(shaders[static_cast<size_t>(ShaderId::grid)]);
 }
 

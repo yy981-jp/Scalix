@@ -15,6 +15,7 @@
 #include <physics/physics.h>
 #include <physics/springBone.h>
 #include <physics/collider.h>
+#include <debug/debugDraw.h>
 #include <core/avatar.h>
 #include <core/nodeRegistry.h>
 #include <def/mtx.h>
@@ -488,38 +489,74 @@ void SpringBoneChain::update(float dt) {
 			iteration < constraintIterations;
 			++iteration) {
 
+			const auto drawTrajectory = [&](const vec3f& from, const vec3f& to, uint32_t color) {
+				if (!dd.showSpringBoneTrajectories || length(to - from) <= 1e-6f)
+					return;
+
+				dd.drawLine(
+					toWorldPoint(from, hasCenter, centerMatrix),
+					toWorldPoint(to, hasCenter, centerMatrix),
+					color
+				);
+			};
+
+			const vec3f beforeDistance = nextTail;
 			float maxCorrection = solveDistanceConstraint(
 				nextTail,
 				headPosition,
 				state.boneLength,
 				restDirection
 			);
+			drawTrajectory(beforeDistance, nextTail, 0xffff0000u);
 
-			maxCorrection = std::max(
-				maxCorrection,
-				solveAngularLimit(
-					nextTail,
-					headPosition,
-					headMatrix,
-					parentMatrix,
-					state.initialLocalRotation,
-					centerMatrix,
-					hasCenter,
-					inverseCenter,
-					state.boneAxis,
-					state.boneLength,
-					state.params
-				)
+			const vec3f beforeLimit = nextTail;
+			const float limitCorrection = solveAngularLimit(
+				nextTail,
+				headPosition,
+				headMatrix,
+				parentMatrix,
+				state.initialLocalRotation,
+				centerMatrix,
+				hasCenter,
+				inverseCenter,
+				state.boneAxis,
+				state.boneLength,
+				state.params
 			);
+			maxCorrection = std::max(maxCorrection, limitCorrection);
+			drawTrajectory(beforeLimit, nextTail, 0xff00ffffu);
 
-			// Refresh contacts after the previous constraint projections.
-			probe.offset = nextTail;
 			state.iterationContactNormals.clear();
-			const auto& contacts = colSys.queryContacts(state.colHdl);
-			for (const Contact& contact: contacts) {
-				if (contact.penetration <= 0.0f)
-					continue;
 
+			// Resolve one deepest contact at a time. Every correction is followed
+			// by a fresh query, so later contacts never reuse penetration values
+			// measured before an earlier correction changed the probe position.
+			static constexpr uint32_t contactIterations = 4;
+			for (uint32_t contactIteration = 0;
+				contactIteration < contactIterations;
+				++contactIteration) {
+
+				probe.offset = nextTail;
+				const auto& contacts = colSys.queryContacts(state.colHdl);
+				if (contacts.empty())
+					break;
+
+				const auto deepest = std::max_element(
+					contacts.begin(),
+					contacts.end(),
+					[](const Contact& a, const Contact& b) {
+						return a.penetration < b.penetration;
+					}
+				);
+				if (deepest == contacts.end()
+					|| deepest->penetration <= constraintTolerance) {
+					break;
+				}
+
+				// queryContacts() mutates its contact cache on the next call,
+				// so keep a value copy before applying the correction.
+				const Contact contact = *deepest;
+				const vec3f beforeCollision = nextTail;
 				const vec3f correctionWorld =
 					contact.normal * contact.penetration;
 				const vec3f correctionEvaluation = toEvaluationVector(
@@ -532,10 +569,25 @@ void SpringBoneChain::update(float dt) {
 					maxCorrection,
 					length(correctionEvaluation)
 				);
+				drawTrajectory(beforeCollision, nextTail, 0xff0000ffu);
 
-				// Keep one copy of each effective contact direction. These
-				// normals are used below for the velocity-level non-penetration
-				// response after all position constraints have converged.
+				if (dd.showContactNormals) {
+					const vec3f contactOrigin = toWorldPoint(
+						beforeCollision,
+						hasCenter,
+						centerMatrix
+					);
+					const float normalLength =
+						std::max(contact.penetration, 0.025f);
+					dd.drawLine(
+						contactOrigin,
+						contactOrigin + contact.normal * normalLength,
+						0xff0000ffu
+					);
+				}
+
+				// Keep one copy of each effective contact direction for the
+				// velocity-level non-penetration response after convergence.
 				const bool alreadyTracked = std::any_of(
 					state.iterationContactNormals.begin(),
 					state.iterationContactNormals.end(),
@@ -548,10 +600,16 @@ void SpringBoneChain::update(float dt) {
 			}
 
 			// Keep normals from the latest iteration that still had contacts.
-			// This avoids accumulating obsolete normals as a probe moves around
-			// a curved collider during the projection loop.
 			if (!state.iterationContactNormals.empty())
 				state.contactNormals.swap(state.iterationContactNormals);
+
+			if (dd.showSpringBoneTrajectories) {
+				dd.drawCross(
+					toWorldPoint(nextTail, hasCenter, centerMatrix),
+					0.003f,
+					0xffffffffu
+				);
+			}
 
 			if (maxCorrection <= constraintTolerance)
 				break;
