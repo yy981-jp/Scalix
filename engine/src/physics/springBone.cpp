@@ -470,8 +470,13 @@ void SpringBoneChain::update(float dt) {
 		const float damping = std::pow(1.0f - drag, dt * 60.0f);
 		const vec3f headDisplacement = headPosition - state.currHead;
 
+		const float inertiaStepScale =
+			state.previousDt > def::epsilon
+				? dt / state.previousDt
+				: 0.0f;
 		const vec3f inertia =
-			(state.currTail - state.prevTail) * damping;
+			(state.currTail - state.prevTail)
+			* (damping * inertiaStepScale);
 		const vec3f gravityWorld =
 			state.params.gravityDir * state.params.gravityPower;
 		const vec3f gravity = toEvaluationVector(
@@ -721,6 +726,7 @@ void SpringBoneChain::update(float dt) {
 		state.prevTail = nextTail - correctedDisplacement;
 		state.currTail = nextTail;
 		state.currHead = headPosition;
+		state.previousDt = dt;
 
 		if (dd.showSpringBoneStats) {
 			const float lengthError =

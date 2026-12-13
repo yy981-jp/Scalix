@@ -65,6 +65,7 @@ class SpringBoneChain {
 		vec3f prevTail{};
 		vec3f currTail{};
 		vec3f currHead{};
+		float previousDt = 0.0f;
 		vec3f boneAxis{};
 		float boneLength = 0.0f;
 		Quat initialLocalRotation{};
