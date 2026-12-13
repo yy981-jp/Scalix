@@ -21,6 +21,8 @@ struct vec3f {
 	// 演算
 	vec3f operator+(const vec3f& other) const;
 	vec3f operator-(const vec3f& other) const;
+	vec3f operator+(const float& offset) const;
+	vec3f operator-(const float& offset) const;
 	vec3f& operator+=(const vec3f& other);
 	vec3f& operator-=(const vec3f& other);
 	vec3f operator-() const;
@@ -40,4 +42,6 @@ struct vec3f {
 
 	static vec3f lerp(const vec3f& a, const vec3f& b, float t);
 	static vec3f cross(const vec3f& a, const vec3f& b);
+	static vec3f min(const vec3f& a, const vec3f& b);
+	static vec3f max(const vec3f& a, const vec3f& b);
 };

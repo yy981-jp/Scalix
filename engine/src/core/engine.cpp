@@ -211,8 +211,8 @@ void Engine::update(float dt) {
 		poseSolver->solve(frame);
 	}
 
-	avatarSystem.update(gctx,dt);
 	physicsSystem.tick(dt);
+	avatarSystem.update(gctx,dt);
 
 	mStat.relPos = {0, 0};
 }
@@ -221,6 +221,7 @@ void Engine::update(float dt) {
 void Engine::draw() {
 	avatarSystem.draw(shaders[static_cast<size_t>(ShaderId::tex)], u_bones);
 	grid.draw(shaders[static_cast<size_t>(ShaderId::grid)]);
+	physicsSystem.colliderSys.drawDebug();
 	dd.render(shaders[static_cast<size_t>(ShaderId::grid)]);
 }
 
@@ -240,7 +241,6 @@ void Engine::gameInit() {
 	bgfx::setViewRect(0, 0, 0, width, height);
 
 	// ===== load glTF ====
-	// nodeReg.setAvatarSystemPtr(&avatarSystem);
 	const auto& avaIdNode = cfg.get()["avatar"]["id"];
 	AvatarId avaId;
 	if (!avaIdNode.is_null()) {

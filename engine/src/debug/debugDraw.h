@@ -12,9 +12,16 @@ struct DebugDraw {
 	void init();
 	void drawLine(const vec3f& a, const vec3f& b, uint32_t abgr = 0xffffffffu);
 	void drawCross(const vec3f& position, float size, uint32_t abgr = 0xffffffffu);
+	void drawSphere(const vec3f& center, float radius, uint32_t abgr = 0xffffffffu, uint32_t segments = 24);
+	void drawCapsule(const vec3f& head, const vec3f& tail, float radius, uint32_t abgr = 0xffffffffu);
 	void drawQuat(const vec3f& position, const Quat& rotation, float size);
 	void render(bgfx::ProgramHandle program);
 	void reset();
+
+	bool showColliders = true;
+	bool showContactNormals = true;
+	bool showSpringBoneTrajectories = true;
+	bool showSpringBoneStats = false;
 
 	bool isEmpty() const { return points.empty(); }
 

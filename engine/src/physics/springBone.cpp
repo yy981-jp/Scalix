@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <numbers>
 #include <stdexcept>
 #include <type_traits>
@@ -15,6 +16,7 @@
 #include <physics/physics.h>
 #include <physics/springBone.h>
 #include <physics/collider.h>
+#include <debug/debugDraw.h>
 #include <core/avatar.h>
 #include <core/nodeRegistry.h>
 #include <def/mtx.h>
@@ -401,10 +403,14 @@ SpringBoneChain::SpringBoneChain(
 		state.head = headNHdl;
 		state.tail = tailNHdl;
 		state.initialLocalRotation = nodeReg.get(headNHdl).baseMtx.rot();
+		state.prevTail = tailEvaluation;
 		state.currTail = tailEvaluation;
+		state.currHead = headEvaluation;
 		state.boneAxis = boneAxis;
 		state.contactNormals.reserve(4);
 		state.iterationContactNormals.reserve(4);
+		state.limitNormals.reserve(4);
+		state.iterationLimitNormals.reserve(4);
 		state.boneLength = boneLength;
 		state.params = params[i];
 		state.colHdl = probes[i];
@@ -457,69 +463,155 @@ void SpringBoneChain::update(float dt) {
 		else
 			restDirection.normalize();
 
-		// Keep VRM's reference integration response while storing velocity
-		// explicitly. The force terms are multiplied by dt, matching the
-		// VRMC_springBone reference algorithm's Verlet-style prediction.
+		// Hybrid solver:
+		// 1. Predict motion with the VRMC_springBone Verlet model.
+		// 2. Project the position onto bone-length, angular, and collision constraints.
+		// 3. Project the predicted displacement onto the active constraint tangents.
 		const float drag = std::clamp(state.params.dragForce, 0.0f, 1.0f);
 		const float damping = std::pow(1.0f - drag, dt * 60.0f);
+		const vec3f headDisplacement = headPosition - state.currHead;
 
+		const float inertiaStepScale =
+			state.previousDt > def::epsilon
+				? dt / state.previousDt
+				: 0.0f;
+		const vec3f inertia =
+			(state.currTail - state.prevTail)
+			* (damping * inertiaStepScale);
 		const vec3f gravityWorld =
 			state.params.gravityDir * state.params.gravityPower;
 		const vec3f gravity = toEvaluationVector(
 			gravityWorld, hasCenter, inverseCenter
 		);
-		const vec3f springForce =
-			restDirection * std::max(0.0f, state.params.stiffness);
+		const vec3f springDisplacement =
+			restDirection * (std::max(0.0f, state.params.stiffness) * dt);
+		const vec3f forceDisplacement =
+			inertia + springDisplacement + gravity * dt;
 
-		vec3f nextTail = state.currTail
-			+ state.velocity * (damping * dt)
-			+ (springForce + gravity) * dt;
+		vec3f nextTail = state.currTail + forceDisplacement;
 
 		auto& probe = colSys.getData<CLSH::Sphere>(state.colHdl);
 		state.contactNormals.clear();
 		state.iterationContactNormals.clear();
+		state.limitNormals.clear();
+		state.iterationLimitNormals.clear();
 
-		// PBD: project the predicted position onto each hard constraint.
-		// The constraints are solved repeatedly because projecting one can
-		// slightly violate another (for example, collision vs. bone length).
+		// Repeatedly project the force-predicted position. Collision
+		// corrections are deliberately not converted into inertial velocity.
 		static constexpr uint32_t constraintIterations = 16;
 		static constexpr float constraintTolerance = 1.0e-5f;
+		uint32_t iterationsUsed = 0;
+		uint32_t maxContactCount = 0;
+		float maxPenetration = 0.0f;
+		float collisionCorrectionSum = 0.0f;
 		for (uint32_t iteration = 0;
 			iteration < constraintIterations;
 			++iteration) {
+			iterationsUsed = iteration + 1;
 
+			const auto drawTrajectory = [&](const vec3f& from, const vec3f& to, uint32_t color) {
+				if (!dd.showSpringBoneTrajectories || length(to - from) <= 1e-6f)
+					return;
+
+				dd.drawLine(
+					toWorldPoint(from, hasCenter, centerMatrix),
+					toWorldPoint(to, hasCenter, centerMatrix),
+					color
+				);
+			};
+
+			const vec3f beforeDistance = nextTail;
 			float maxCorrection = solveDistanceConstraint(
 				nextTail,
 				headPosition,
 				state.boneLength,
 				restDirection
 			);
+			drawTrajectory(beforeDistance, nextTail, 0xffff0000u);
 
-			maxCorrection = std::max(
-				maxCorrection,
-				solveAngularLimit(
-					nextTail,
-					headPosition,
-					headMatrix,
-					parentMatrix,
-					state.initialLocalRotation,
-					centerMatrix,
-					hasCenter,
-					inverseCenter,
-					state.boneAxis,
-					state.boneLength,
-					state.params
-				)
+			const vec3f beforeLimit = nextTail;
+			const float limitCorrection = solveAngularLimit(
+				nextTail,
+				headPosition,
+				headMatrix,
+				parentMatrix,
+				state.initialLocalRotation,
+				centerMatrix,
+				hasCenter,
+				inverseCenter,
+				state.boneAxis,
+				state.boneLength,
+				state.params
 			);
+			maxCorrection = std::max(maxCorrection, limitCorrection);
+			drawTrajectory(beforeLimit, nextTail, 0xff00ffffu);
 
-			// Refresh contacts after the previous constraint projections.
-			probe.offset = nextTail;
+			state.iterationLimitNormals.clear();
 			state.iterationContactNormals.clear();
-			const auto& contacts = colSys.queryContacts(state.colHdl);
-			for (const Contact& contact: contacts) {
-				if (contact.penetration <= 0.0f)
-					continue;
+			if (limitCorrection > constraintTolerance) {
+				vec3f limitNormal = nextTail - beforeLimit;
+				const float normalLength = length(limitNormal);
+				if (normalLength > def::epsilon) {
+					limitNormal = limitNormal / normalLength;
+					const bool alreadyTracked = std::any_of(
+						state.iterationLimitNormals.begin(),
+						state.iterationLimitNormals.end(),
+						[&](const vec3f& normal) {
+							return dot(normal, limitNormal) > 0.9995f;
+						}
+					);
+					if (!alreadyTracked)
+						state.iterationLimitNormals.push_back(limitNormal);
+				}
+			}
 
+			// Resolve one deepest contact at a time. Every correction is followed
+			// by a fresh query, so later contacts never reuse penetration values
+			// measured before an earlier correction changed the probe position.
+			static constexpr uint32_t contactIterations = 4;
+			for (uint32_t contactIteration = 0;
+				contactIteration < contactIterations;
+				++contactIteration) {
+
+				probe.offset = nextTail;
+				const auto& contacts = colSys.queryContacts(state.colHdl);
+				maxContactCount = std::max(
+					maxContactCount,
+					static_cast<uint32_t>(contacts.size())
+				);
+				if (contacts.empty())
+					break;
+
+				const auto deepest = std::max_element(
+					contacts.begin(),
+					contacts.end(),
+					[](const Contact& a, const Contact& b) {
+						return a.penetration < b.penetration;
+					}
+				);
+				if (deepest == contacts.end()
+					|| deepest->penetration <= constraintTolerance) {
+					break;
+				}
+
+				// queryContacts() mutates its contact cache on the next call,
+				// so keep a value copy before applying the correction.
+				const Contact contact = *deepest;
+				const bool contactAlreadyTracked = std::any_of(
+					state.iterationContactNormals.begin(),
+					state.iterationContactNormals.end(),
+					[&](const vec3f& normal) {
+						return dot(normal, contact.normal) > 0.9995f;
+					}
+				);
+				if (!contactAlreadyTracked)
+					state.iterationContactNormals.push_back(contact.normal);
+
+				maxPenetration = std::max(
+					maxPenetration,
+					contact.penetration
+				);
+				const vec3f beforeCollision = nextTail;
 				const vec3f correctionWorld =
 					contact.normal * contact.penetration;
 				const vec3f correctionEvaluation = toEvaluationVector(
@@ -528,28 +620,36 @@ void SpringBoneChain::update(float dt) {
 					inverseCenter
 				);
 				nextTail += correctionEvaluation;
+				collisionCorrectionSum += length(correctionEvaluation);
 				maxCorrection = std::max(
 					maxCorrection,
 					length(correctionEvaluation)
 				);
+				drawTrajectory(beforeCollision, nextTail, 0xff0000ffu);
 
-				// Keep one copy of each effective contact direction. These
-				// normals are used below for the velocity-level non-penetration
-				// response after all position constraints have converged.
-				const bool alreadyTracked = std::any_of(
-					state.iterationContactNormals.begin(),
-					state.iterationContactNormals.end(),
-					[&](const vec3f& normal) {
-						return dot(normal, contact.normal) > 0.9995f;
-					}
-				);
-				if (!alreadyTracked)
-					state.iterationContactNormals.push_back(contact.normal);
+				if (dd.showContactNormals) {
+					const vec3f contactOrigin = toWorldPoint(
+						beforeCollision,
+						hasCenter,
+						centerMatrix
+					);
+					const float normalLength =
+						std::max(contact.penetration, 0.025f);
+					dd.drawLine(
+						contactOrigin,
+						contactOrigin + contact.normal * normalLength,
+						0xff0000ffu
+					);
+				}
+
 			}
 
-			// Keep normals from the latest iteration that still had contacts.
-			// This avoids accumulating obsolete normals as a probe moves around
-			// a curved collider during the projection loop.
+			// Keep the latest non-empty angular-limit boundary directions.
+			// A limit exactly on its boundary may produce no positional
+			// correction, but its outward velocity must still be constrained.
+			if (!state.iterationLimitNormals.empty())
+				state.limitNormals.swap(state.iterationLimitNormals);
+
 			if (!state.iterationContactNormals.empty())
 				state.contactNormals.swap(state.iterationContactNormals);
 
@@ -557,28 +657,108 @@ void SpringBoneChain::update(float dt) {
 				break;
 		}
 
-		// PBD changes positions directly. Reconstruct velocity from the
-		// corrected displacement so collision/limit corrections are reflected
-		// in the next step, then remove only inward normal velocity. Tangential
-		// motion is retained; VRM has no friction or restitution parameter.
-		state.velocity = (nextTail - state.currTail) / dt;
-		vec3f velocityWorld = hasCenter
-			? transformVector(state.velocity, centerMatrix)
-			: state.velocity;
-
-		for (uint32_t pass = 0; pass < 2; ++pass) {
-			for (const vec3f& normal: state.contactNormals) {
-				const float inwardVelocity = dot(velocityWorld, normal);
-				if (inwardVelocity < 0.0f)
-					velocityWorld -= normal * inwardVelocity;
-			}
+		// Mark the final projected position once per joint; the lines above
+		// retain the per-iteration path without flooding the debug buffer.
+		if (dd.showSpringBoneTrajectories) {
+			dd.drawCross(
+				toWorldPoint(nextTail, hasCenter, centerMatrix),
+				0.005f,
+				0xffffffffu
+			);
 		}
 
-		state.velocity = toEvaluationVector(
-			velocityWorld, hasCenter, inverseCenter
-		);
+		// Query once more at the final projected position. Only contacts that
+		// are still active may constrain the predicted inertial displacement.
 		probe.offset = nextTail;
+		const auto& finalContacts = colSys.queryContacts(state.colHdl);
+		maxContactCount = std::max(
+			maxContactCount,
+			static_cast<uint32_t>(finalContacts.size())
+		);
+		for (const Contact& contact: finalContacts) {
+			if (contact.penetration <= constraintTolerance)
+				continue;
+
+			maxPenetration = std::max(
+				maxPenetration,
+				contact.penetration
+			);
+			const bool alreadyTracked = std::any_of(
+				state.contactNormals.begin(),
+				state.contactNormals.end(),
+				[&](const vec3f& normal) {
+					return dot(normal, contact.normal) > 0.9995f;
+				}
+			);
+			if (!alreadyTracked)
+				state.contactNormals.push_back(contact.normal);
+		}
+
+		// The positional projections must not become extra inertial energy.
+		// Start from the force-predicted displacement and remove only components
+		// that would move outward through an active hard constraint.
+		vec3f correctedDisplacement = forceDisplacement;
+		vec3f relativeDisplacement = correctedDisplacement - headDisplacement;
+
+		const vec3f finalBoneDelta = nextTail - headPosition;
+		const float finalBoneLength = length(finalBoneDelta);
+		if (finalBoneLength > def::epsilon) {
+			const vec3f boneDirection = finalBoneDelta / finalBoneLength;
+			relativeDisplacement -=
+				boneDirection * dot(relativeDisplacement, boneDirection);
+		}
+
+		for (const vec3f& normal: state.limitNormals) {
+			const float outwardDisplacement =
+				dot(relativeDisplacement, normal);
+			if (outwardDisplacement < 0.0f)
+				relativeDisplacement -= normal * outwardDisplacement;
+		}
+
+		correctedDisplacement = relativeDisplacement + headDisplacement;
+
+		// Contact normals are world-space. Project in world space so non-uniform
+		// center transforms do not distort the collision response.
+		vec3f displacementWorld = hasCenter
+			? transformVector(correctedDisplacement, centerMatrix)
+			: correctedDisplacement;
+		for (uint32_t pass = 0; pass < 2; ++pass) {
+			for (const vec3f& normal: state.contactNormals) {
+				const float inwardDisplacement =
+					dot(displacementWorld, normal);
+				if (inwardDisplacement < 0.0f)
+					displacementWorld -= normal * inwardDisplacement;
+			}
+		}
+		correctedDisplacement = toEvaluationVector(
+			displacementWorld, hasCenter, inverseCenter
+		);
+
+		// Verlet stores the corrected physical displacement as history, not the
+		// positional correction itself. This prevents hard projections from
+		// injecting large velocity spikes into the following frame.
+		state.prevTail = nextTail - correctedDisplacement;
 		state.currTail = nextTail;
+		state.currHead = headPosition;
+		state.previousDt = dt;
+
+		if (dd.showSpringBoneStats) {
+			const float lengthError =
+				std::abs(length(nextTail - headPosition) - state.boneLength);
+			std::fprintf(
+				stderr,
+				"[SpringBone] node=%u contacts=%u maxPen=%.6f "
+				"collisionCorrection=%.6f lengthError=%.6f "
+				"speed=%.6f iterations=%u\n",
+				static_cast<unsigned>(nodeReg.getId(state.head)),
+				maxContactCount,
+				maxPenetration,
+				collisionCorrectionSum,
+				lengthError,
+				length(correctedDisplacement) / dt,
+				iterationsUsed
+			);
+		}
 
 		const vec3f nextTailWorld = toWorldPoint(
 			nextTail, hasCenter, centerMatrix

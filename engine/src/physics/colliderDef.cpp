@@ -141,6 +141,7 @@ func(Sphere) {
 	shape.radius = col.radius * maxAbsComponent(mtx.scale());
 	shape.inside = col.inside;
 
+
 	result.shape = shape;
 	return result;
 }
