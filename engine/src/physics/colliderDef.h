@@ -34,8 +34,11 @@ struct Contact {
 };
 
 
-struct DynamicBitset {
+class DynamicBitset {
 	std::vector<uint64_t> words;
+
+
+public:
 
 	void set(size_t index) {
 		const size_t word = index / 64;
@@ -47,6 +50,22 @@ struct DynamicBitset {
 
 		words[word] |= uint64_t{1} << bit;
 	}
+
+	bool configured() const {
+		return !words.empty();
+	};
+
+	static bool intersects(
+		const DynamicBitset& lhs,
+		const DynamicBitset& rhs
+	) {
+		const size_t count = std::min(lhs.words.size(), rhs.words.size());
+		for (size_t i = 0; i < count; ++i) {
+			if (lhs.words[i] & rhs.words[i]) return true;
+		}
+		return false;
+	}
+
 };
 
 

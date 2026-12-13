@@ -10,6 +10,35 @@
 #include <core/nodeRegistry.h>
 
 
+// 回転無し
+// 精度ではなく大雑把でいいから、とにかく高速に
+struct AABB {
+	vec3f min, max;
+	bool inside = false;
+
+	// plane colliderのための暫定処置
+	bool valid = false;
+
+	#define func(Shape) void operator()(const WSH::Shape& wcl)
+	func(Capsule) {
+		min = vec3f::min(wcl.head,wcl.tail) - wcl.radius;
+		max = vec3f::max(wcl.head,wcl.tail) + wcl.radius;
+		inside = wcl.inside;
+		valid = true;
+	}
+	func(Sphere) {
+		min = wcl.center - wcl.radius;
+		max = wcl.center + wcl.radius;
+		inside = wcl.inside;
+		valid = true;
+	}
+	func(Plane) {
+		// TODO:
+	}
+	#undef func
+};
+
+
 class ColliderSystem {
 	struct Entry {
 		ColliderId nextFree;
@@ -35,37 +64,29 @@ class ColliderSystem {
 	// Global cache
 	std::vector<WorldCollider> wcls;
 
+	// AABB data
+	std::vector<AABB> aabb;
 
-	static bool intersects(
-		const DynamicBitset& lhs,
-		const DynamicBitset& rhs
-	) {
-		const size_t count = std::min(lhs.words.size(), rhs.words.size());
-		for (size_t i = 0; i < count; ++i) {
-			if ((lhs.words[i] & rhs.words[i]) != 0) return true;
-		}
-		return false;
-	}
 
 
 	static bool canCollide(const Collider& a, const Collider& b) {
 		const bool aConfigured =
-			!a.layer.words.empty() || !a.mask.words.empty();
+			a.layer.configured() || a.mask.configured();
 		const bool bConfigured =
-			!b.layer.words.empty() || !b.mask.words.empty();
+			!b.layer.configured() || !b.mask.configured();
 
 		// Layer / Mask を一切使わないCollider同士は従来どおり衝突させる。
 		if (!aConfigured && !bConfigured) return true;
 
 		// どちらか一方のMaskが、相手のLayerを対象にしていれば衝突する。
-		return intersects(a.mask, b.layer)
-			|| intersects(b.mask, a.layer);
+		return DynamicBitset::intersects(a.layer, b.mask)
+				|| DynamicBitset::intersects(b.layer, a.mask);
 	}
 
 
 	bool collide(const ColliderId& a_id, const ColliderId& b_id) {
-		if (!canCollide(colliders[a_id], colliders[b_id]))
-			return false;
+		// if (!canCollide(colliders[a_id], colliders[b_id]))
+		// 	return false;
 
 		const auto& a = wcls[a_id];
 		const auto& b = wcls[b_id];
@@ -121,7 +142,9 @@ public:
 			records.emplace_back();
 			colliders.emplace_back();
 			contacts.emplace_back();
-			aliveIndex.resize(records.size());
+			aliveIndex.emplace_back();
+			wcls.emplace_back();
+			aabb.emplace_back();
 		}
 		aliveIndex[id] = alive.size();
 		alive.push_back(id);
@@ -169,8 +192,6 @@ public:
 	}
 
 	void updateWorldShapes() {
-		wcls.resize(records.size());
-
 		WorldCollider wcl;
 		WSH::UpdateVisitor vis;
 		for (ColliderId id: alive) {
@@ -219,10 +240,8 @@ public:
 		return result;
 	}
 
-
-	void broadPhase() {
-		// TODO
-		
+	void updateAABB(ColliderId id) {
+		std::visit(aabb[id], wcls[id].shape);
 	}
 
 
@@ -231,9 +250,13 @@ public:
 			ent.clear();
 		}
 		updateWorldShapes();
-		broadPhase();
-
+		
 		const size_t aliveSize = alive.size();
+		// update AABB
+		for (size_t i = 0; i < aliveSize; i++) {
+			updateAABB(i);
+		}
+
 		// ia < ib を保証する
 		for (size_t ib = 0; ib < aliveSize; ib++) {
 			const ColliderId& b = alive[ib];
