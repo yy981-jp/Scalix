@@ -603,16 +603,18 @@ void SpringBoneChain::update(float dt) {
 			if (!state.iterationContactNormals.empty())
 				state.contactNormals.swap(state.iterationContactNormals);
 
-			if (dd.showSpringBoneTrajectories) {
-				dd.drawCross(
-					toWorldPoint(nextTail, hasCenter, centerMatrix),
-					0.003f,
-					0xffffffffu
-				);
-			}
-
 			if (maxCorrection <= constraintTolerance)
 				break;
+		}
+
+		// Mark the final projected position once per joint; the lines above
+		// retain the per-iteration path without flooding the debug buffer.
+		if (dd.showSpringBoneTrajectories) {
+			dd.drawCross(
+				toWorldPoint(nextTail, hasCenter, centerMatrix),
+				0.005f,
+				0xffffffffu
+			);
 		}
 
 		// PBD changes positions directly. Reconstruct velocity from the
