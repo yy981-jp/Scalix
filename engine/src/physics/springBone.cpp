@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <numbers>
 #include <stdexcept>
 #include <type_traits>
@@ -485,9 +486,14 @@ void SpringBoneChain::update(float dt) {
 		// slightly violate another (for example, collision vs. bone length).
 		static constexpr uint32_t constraintIterations = 16;
 		static constexpr float constraintTolerance = 1.0e-5f;
+		uint32_t iterationsUsed = 0;
+		uint32_t maxContactCount = 0;
+		float maxPenetration = 0.0f;
+		float collisionCorrectionSum = 0.0f;
 		for (uint32_t iteration = 0;
 			iteration < constraintIterations;
 			++iteration) {
+			iterationsUsed = iteration + 1;
 
 			const auto drawTrajectory = [&](const vec3f& from, const vec3f& to, uint32_t color) {
 				if (!dd.showSpringBoneTrajectories || length(to - from) <= 1e-6f)
@@ -538,6 +544,10 @@ void SpringBoneChain::update(float dt) {
 
 				probe.offset = nextTail;
 				const auto& contacts = colSys.queryContacts(state.colHdl);
+				maxContactCount = std::max(
+					maxContactCount,
+					static_cast<uint32_t>(contacts.size())
+				);
 				if (contacts.empty())
 					break;
 
@@ -556,6 +566,10 @@ void SpringBoneChain::update(float dt) {
 				// queryContacts() mutates its contact cache on the next call,
 				// so keep a value copy before applying the correction.
 				const Contact contact = *deepest;
+				maxPenetration = std::max(
+					maxPenetration,
+					contact.penetration
+				);
 				const vec3f beforeCollision = nextTail;
 				const vec3f correctionWorld =
 					contact.normal * contact.penetration;
@@ -565,6 +579,7 @@ void SpringBoneChain::update(float dt) {
 					inverseCenter
 				);
 				nextTail += correctionEvaluation;
+				collisionCorrectionSum += length(correctionEvaluation);
 				maxCorrection = std::max(
 					maxCorrection,
 					length(correctionEvaluation)
@@ -639,6 +654,24 @@ void SpringBoneChain::update(float dt) {
 		);
 		probe.offset = nextTail;
 		state.currTail = nextTail;
+
+		if (dd.showSpringBoneStats) {
+			const float lengthError =
+				std::abs(length(nextTail - headPosition) - state.boneLength);
+			std::fprintf(
+				stderr,
+				"[SpringBone] node=%u contacts=%u maxPen=%.6f "
+				"collisionCorrection=%.6f lengthError=%.6f "
+				"speed=%.6f iterations=%u\n",
+				static_cast<unsigned>(nodeReg.getId(state.head)),
+				maxContactCount,
+				maxPenetration,
+				collisionCorrectionSum,
+				lengthError,
+				length(state.velocity),
+				iterationsUsed
+			);
+		}
 
 		const vec3f nextTailWorld = toWorldPoint(
 			nextTail, hasCenter, centerMatrix
