@@ -408,6 +408,7 @@ SpringBoneChain::SpringBoneChain(
 		state.currHead = headEvaluation;
 		state.boneAxis = boneAxis;
 		state.contactNormals.reserve(4);
+		state.iterationContactNormals.reserve(4);
 		state.limitNormals.reserve(4);
 		state.iterationLimitNormals.reserve(4);
 		state.boneLength = boneLength;
@@ -491,6 +492,7 @@ void SpringBoneChain::update(float dt) {
 
 		auto& probe = colSys.getData<CLSH::Sphere>(state.colHdl);
 		state.contactNormals.clear();
+		state.iterationContactNormals.clear();
 		state.limitNormals.clear();
 		state.iterationLimitNormals.clear();
 
@@ -545,6 +547,7 @@ void SpringBoneChain::update(float dt) {
 			drawTrajectory(beforeLimit, nextTail, 0xff00ffffu);
 
 			state.iterationLimitNormals.clear();
+			state.iterationContactNormals.clear();
 			if (limitCorrection > constraintTolerance) {
 				vec3f limitNormal = nextTail - beforeLimit;
 				const float normalLength = length(limitNormal);
@@ -594,6 +597,16 @@ void SpringBoneChain::update(float dt) {
 				// queryContacts() mutates its contact cache on the next call,
 				// so keep a value copy before applying the correction.
 				const Contact contact = *deepest;
+				const bool contactAlreadyTracked = std::any_of(
+					state.iterationContactNormals.begin(),
+					state.iterationContactNormals.end(),
+					[&](const vec3f& normal) {
+						return dot(normal, contact.normal) > 0.9995f;
+					}
+				);
+				if (!contactAlreadyTracked)
+					state.iterationContactNormals.push_back(contact.normal);
+
 				maxPenetration = std::max(
 					maxPenetration,
 					contact.penetration
@@ -636,8 +649,9 @@ void SpringBoneChain::update(float dt) {
 			// the stale directions from earlier iterations.
 			if (!state.iterationLimitNormals.empty())
 				state.limitNormals.swap(state.iterationLimitNormals);
-			else
-				state.limitNormals.clear();
+
+			if (!state.iterationContactNormals.empty())
+				state.contactNormals.swap(state.iterationContactNormals);
 
 			if (maxCorrection <= constraintTolerance)
 				break;

@@ -72,6 +72,7 @@ class SpringBoneChain {
 
 		// Active constraint directions used to remove outward displacement.
 		std::vector<vec3f> contactNormals;
+		std::vector<vec3f> iterationContactNormals;
 		std::vector<vec3f> limitNormals;
 		std::vector<vec3f> iterationLimitNormals;
 
