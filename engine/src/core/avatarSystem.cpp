@@ -33,7 +33,7 @@ void AvatarSystem::update(GlobalContext& ctx, float dt) {
 	// avatar update
 	avatar.update(ctx,dt);
 
-	if (ctx.cam_type == CameraType::_1) avatar.draw(ctx.cam); // 一人称
+	if (ctx.cam_type == CameraId::_1) avatar.draw(ctx.cam); // 一人称
 }
 
 

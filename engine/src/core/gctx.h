@@ -11,6 +11,6 @@ struct GlobalContext {
 	KCodes keyStat;
 	MouseState mStat;
 	Camera& cam;
-	CameraType& cam_type;
+	CameraId& cam_type;
 	PoseSolver* poseSolver;
 };

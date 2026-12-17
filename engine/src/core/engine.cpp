@@ -203,7 +203,7 @@ void Engine::tick() {
 
 void Engine::update(float dt) {
 	// ===== Entityごと =====
-	if (gctx.cam_type == CameraType::DEBUG) cam0.update(
+	if (gctx.cam_type == CameraId::DEBUG) cam0.update(
 		{0.0f, 0.7f, -5}, {0.0f, 0.7f, 0}
 	);
 	PoseFrame frame;
@@ -229,7 +229,7 @@ void Engine::gameInit() {
 	mStat.relMode = mouseRelMode;
 
 	// set camera
-	camId = CameraType::_1;
+	camId = CameraId::_1;
 	cam0.init(width,height,0.03);
 
 	grid.init(50,10, 0xffd6d661);

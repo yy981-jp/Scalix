@@ -83,8 +83,8 @@ void Avatar::update(GlobalContext& ctx, float dt) {
 
 
 	// --- 視点 ---
-	if (has(ctx.keyStat, KCode::n0)) ctx.cam_type = CameraType::DEBUG;
-	else if (has(ctx.keyStat, KCode::n1)) ctx.cam_type = CameraType::_1;
+	if (has(ctx.keyStat, KCode::n0)) ctx.cam_type = CameraId::DEBUG;
+	else if (has(ctx.keyStat, KCode::n1)) ctx.cam_type = CameraId::_1;
 
 	const float yawDelta = ctx.mStat.relPos.x * sensitivity;
 	head.yaw   -= yawDelta;
@@ -175,6 +175,13 @@ Avatar::Avatar(const AvatarId& id, LoadData& ld): id(id), speed(3) {
 	}
 
 	refreshTransforms();
+
+	auto& offset = ld.vrm.vrm.lookAt->offsetFromHeadBone;
+	if (offset) {
+		viewPortOffset = offset.value();
+	} else {
+		viewPortOffset = {0, 0.05, 0};
+	}
 
 
 	// ===== 初期化処理 =====

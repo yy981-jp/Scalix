@@ -85,7 +85,7 @@ class Engine {
 	PhysicsSystem physicsSystem;
 
 	Camera cam0;
-	CameraType camId;
+	CameraId camId;
 
 	Grid grid;
 
