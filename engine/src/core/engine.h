@@ -61,8 +61,7 @@ class Engine {
 	GlobalContext gctx = {
 		// .keyStat = keyStat,
 		// .mStat = mStat,
-		.cam = cam0,
-		.cam_type = camId,
+		.cams = cameraSystem,
 		.poseSolver = nullptr,
 	};
 
@@ -84,9 +83,8 @@ class Engine {
 	AvatarSystem avatarSystem;
 	PhysicsSystem physicsSystem;
 
-	Camera cam0;
-	CameraId camId;
-
+	CameraSystem cameraSystem;
+	
 	Grid grid;
 
 	std::jthread mocapThr;

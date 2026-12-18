@@ -10,7 +10,6 @@ class PoseSolver;
 struct GlobalContext {
 	KCodes keyStat;
 	MouseState mStat;
-	Camera& cam;
-	CameraId& cam_type;
+	CameraSystem& cams;
 	PoseSolver* poseSolver;
 };

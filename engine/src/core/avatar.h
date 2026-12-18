@@ -51,7 +51,7 @@ struct Avatar {
 
 	void refreshTransforms();
 	void update(GlobalContext& keyStat, float dt);
-	void draw(Camera& cam);
+	void draw(CameraSystem& cams);
 	
 	Avatar(const AvatarId& id, LoadData& ld);
 	~Avatar();

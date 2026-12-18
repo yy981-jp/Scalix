@@ -203,7 +203,8 @@ void Engine::tick() {
 
 void Engine::update(float dt) {
 	// ===== Entityごと =====
-	if (gctx.cam_type == CameraId::DEBUG) cam0.update(
+	if (cameraSystem.getCur() == CameraId::DEBUG) cameraSystem.update(
+		CameraId::DEBUG,
 		{0.0f, 0.7f, -5}, {0.0f, 0.7f, 0}
 	);
 	PoseFrame frame;
@@ -212,6 +213,11 @@ void Engine::update(float dt) {
 	}
 
 	physicsSystem.tick(dt);
+
+	// --- 視点 ---
+	if (has(keyStat, KCode::n0)) cameraSystem.set(CameraId::DEBUG);
+	else if (has(keyStat, KCode::n1)) cameraSystem.set(CameraId::_1);
+
 	avatarSystem.update(gctx,dt);
 
 	mStat.relPos = {0, 0};
@@ -229,8 +235,7 @@ void Engine::gameInit() {
 	mStat.relMode = mouseRelMode;
 
 	// set camera
-	camId = CameraId::_1;
-	cam0.init(width,height,0.03);
+	cameraSystem.init(width,height,0.03);
 
 	grid.init(50,10, 0xffd6d661);
 

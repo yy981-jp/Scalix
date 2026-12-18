@@ -81,11 +81,6 @@ void Avatar::update(GlobalContext& ctx, float dt) {
 	// --- アニメーション ---
 	// anim.tick(*this,dt);
 
-
-	// --- 視点 ---
-	if (has(ctx.keyStat, KCode::n0)) ctx.cam_type = CameraId::DEBUG;
-	else if (has(ctx.keyStat, KCode::n1)) ctx.cam_type = CameraId::_1;
-
 	const float yawDelta = ctx.mStat.relPos.x * sensitivity;
 	head.yaw   -= yawDelta;
 	head.pitch += ctx.mStat.relPos.y * sensitivity;
@@ -137,7 +132,7 @@ void Avatar::update(GlobalContext& ctx, float dt) {
 }
 
 
-void Avatar::draw(Camera& cam) {
+void Avatar::draw(CameraSystem& cams) {
 
 	NodeHandle headHandle = model.humanoid.bones[(size_t)HBT::head];
 
@@ -153,7 +148,7 @@ void Avatar::draw(Camera& cam) {
 		+ lookDir * 0.1f
 		+ vec3f{0, 0.05f, 0};
 
-	cam.update(camPos, camPos + lookDir);
+	cams.update(CameraId::_1, camPos, camPos + lookDir);
 }
 
 Avatar::Avatar(const AvatarId& id, LoadData& ld): id(id), speed(3) {
