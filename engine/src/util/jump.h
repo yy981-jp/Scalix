@@ -18,15 +18,11 @@ public:
 	}
 
 	void tick(float dt) {
-		if (grounded) {
-			return;
-		}
-
 		velocity -= gravity * dt;
 		height += velocity * dt;
 
-		if (height <= 0.0f) {
-			height = 0.0f;
+		if (height <= groundHeight) {
+			height = groundHeight;
 			velocity = 0.0f;
 			grounded = true;
 		}

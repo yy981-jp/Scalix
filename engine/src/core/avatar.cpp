@@ -33,6 +33,11 @@ void Avatar::refreshTransforms() {
 
 
 void Avatar::update(GlobalContext& ctx, float dt) {
+	// groundHeight = std::sin(pos.x);
+	// jump.setGroundHeight(groundHeight);
+	
+
+	
 	// --- 移動 ---
 	float fx = -lutsv.getSin(yaw);
 	float fz =  lutsv.getCos(yaw);
@@ -75,6 +80,7 @@ void Avatar::update(GlobalContext& ctx, float dt) {
 	}
 	jump.tick(dt);
 	pos.y = jump.getHeight();
+	if (pos.y < groundHeight) pos.y = groundHeight;
 
 	status = (walking? Status::walk : Status::stay);
 
@@ -136,10 +142,7 @@ void Avatar::draw(CameraSystem& cams) {
 
 	NodeHandle headHandle = model.humanoid.bones[(size_t)HBT::head];
 
-	int headIdx = nodeReg.getId(headHandle);
-	if (headIdx < 0) return;
-
-	const auto& headMtx = globalMtx[headIdx];
+	const auto& headMtx = nodeReg.getGlobalMtx(headHandle);
 	vec3f lookDir = bx::mulXyz0({0.0f, 0.0f, 1.0f}, headMtx.data());
 	lookDir.normalize();
 

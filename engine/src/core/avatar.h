@@ -31,6 +31,8 @@ struct Avatar {
 	vec3f scale = {1.0f, 1.0f, 1.0f};
 	Mtx avatarMtx;
 
+	float groundHeight = 0;
+
 	vec3f viewPortOffset;
 
 	Jump jump;

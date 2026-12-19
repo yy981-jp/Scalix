@@ -189,7 +189,7 @@ void Engine::tick() {
 		} break;
 	}
 
-	// bgfx::dbgTextClear();
+	bgfx::dbgTextClear();
 	// bgfx::dbgTextPrintf(5, 50, 0x4f, "fps: %f", 1/dt);
 
 

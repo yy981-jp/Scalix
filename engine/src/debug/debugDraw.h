@@ -18,9 +18,9 @@ struct DebugDraw {
 	void render(bgfx::ProgramHandle program);
 	void reset();
 
-	bool showColliders = true;
-	bool showContactNormals = true;
-	bool showSpringBoneTrajectories = true;
+	bool showColliders = false;
+	bool showContactNormals = false;
+	bool showSpringBoneTrajectories = false;
 	bool showSpringBoneStats = false;
 
 	bool isEmpty() const { return points.empty(); }
